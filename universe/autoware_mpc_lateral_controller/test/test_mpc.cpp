@@ -21,11 +21,9 @@
 #include "gtest/gtest.h"
 #include "rclcpp/rclcpp.hpp"
 
-#include <autoware/agnocast_wrapper/node.hpp>
 #include <autoware/trajectory_follower_base/control_horizon.hpp>
 
 #include "autoware_control_msgs/msg/lateral.hpp"
-#include "autoware_internal_debug_msgs/msg/float32_multi_array_stamped.hpp"
 #include "autoware_planning_msgs/msg/trajectory.hpp"
 #include "autoware_planning_msgs/msg/trajectory_point.hpp"
 #include "autoware_vehicle_msgs/msg/steering_report.hpp"
@@ -43,7 +41,6 @@ namespace autoware::motion::control::mpc_lateral_controller
 
 using autoware::motion::control::trajectory_follower::LateralHorizon;
 using autoware_control_msgs::msg::Lateral;
-using autoware_internal_debug_msgs::msg::Float32MultiArrayStamped;
 using autoware_planning_msgs::msg::Trajectory;
 using autoware_planning_msgs::msg::TrajectoryPoint;
 using autoware_vehicle_msgs::msg::SteeringReport;
@@ -188,8 +185,7 @@ protected:
 /* cppcheck-suppress syntaxError */
 TEST_F(MPCTest, InitializeAndCalculate)
 {
-  auto node = autoware::agnocast_wrapper::Node("mpc_test_node", rclcpp::NodeOptions{});
-  auto mpc = std::make_unique<MPC>(node);
+  auto mpc = std::make_unique<MPC>();
   EXPECT_FALSE(mpc->hasVehicleModel());
   EXPECT_FALSE(mpc->hasQPSolver());
 
@@ -206,24 +202,19 @@ TEST_F(MPCTest, InitializeAndCalculate)
   initializeMPC(*mpc);
 
   // Calculate MPC
-  Lateral ctrl_cmd;
-  Trajectory pred_traj;
-  Float32MultiArrayStamped diag;
-  LateralHorizon ctrl_cmd_horizon;
   const auto odom = makeOdometry(pose_zero, default_velocity);
-  ASSERT_TRUE(
-    mpc->calculateMPC(neutral_steer, odom, ctrl_cmd, pred_traj, diag, ctrl_cmd_horizon).result);
-  EXPECT_EQ(ctrl_cmd.steering_tire_angle, 0.0f);
-  EXPECT_EQ(ctrl_cmd.steering_tire_rotation_rate, 0.0f);
-  EXPECT_EQ(ctrl_cmd_horizon.controls.size(), param.prediction_horizon);
-  EXPECT_EQ(ctrl_cmd_horizon.controls.front().steering_tire_angle, 0.0f);
-  EXPECT_EQ(ctrl_cmd_horizon.controls.front().steering_tire_rotation_rate, 0.0f);
+  const auto mpc_result = mpc->calculateMPC(neutral_steer, odom, odom.header.stamp);
+  ASSERT_TRUE(mpc_result.result);
+  EXPECT_EQ(mpc_result.ctrl_cmd.steering_tire_angle, 0.0f);
+  EXPECT_EQ(mpc_result.ctrl_cmd.steering_tire_rotation_rate, 0.0f);
+  EXPECT_EQ(mpc_result.ctrl_cmd_horizon.controls.size(), param.prediction_horizon);
+  EXPECT_EQ(mpc_result.ctrl_cmd_horizon.controls.front().steering_tire_angle, 0.0f);
+  EXPECT_EQ(mpc_result.ctrl_cmd_horizon.controls.front().steering_tire_rotation_rate, 0.0f);
 }
 
 TEST_F(MPCTest, InitializeAndCalculateRightTurn)
 {
-  auto node = autoware::agnocast_wrapper::Node("mpc_test_node", rclcpp::NodeOptions{});
-  auto mpc = std::make_unique<MPC>(node);
+  auto mpc = std::make_unique<MPC>();
   EXPECT_FALSE(mpc->hasVehicleModel());
   EXPECT_FALSE(mpc->hasQPSolver());
 
@@ -243,24 +234,19 @@ TEST_F(MPCTest, InitializeAndCalculateRightTurn)
   mpc->setReferenceTrajectory(dummy_right_turn_trajectory, trajectory_param, current_kinematics);
 
   // Calculate MPC
-  Lateral ctrl_cmd;
-  Trajectory pred_traj;
-  Float32MultiArrayStamped diag;
-  LateralHorizon ctrl_cmd_horizon;
   const auto odom = makeOdometry(pose_zero, default_velocity);
-  ASSERT_TRUE(
-    mpc->calculateMPC(neutral_steer, odom, ctrl_cmd, pred_traj, diag, ctrl_cmd_horizon).result);
-  EXPECT_LT(ctrl_cmd.steering_tire_angle, 0.0f);
-  EXPECT_LT(ctrl_cmd.steering_tire_rotation_rate, 0.0f);
-  EXPECT_EQ(ctrl_cmd_horizon.controls.size(), param.prediction_horizon);
-  EXPECT_LT(ctrl_cmd_horizon.controls.front().steering_tire_angle, 0.0f);
-  EXPECT_LT(ctrl_cmd_horizon.controls.front().steering_tire_rotation_rate, 0.0f);
+  const auto mpc_result = mpc->calculateMPC(neutral_steer, odom, odom.header.stamp);
+  ASSERT_TRUE(mpc_result.result);
+  EXPECT_LT(mpc_result.ctrl_cmd.steering_tire_angle, 0.0f);
+  EXPECT_LT(mpc_result.ctrl_cmd.steering_tire_rotation_rate, 0.0f);
+  EXPECT_EQ(mpc_result.ctrl_cmd_horizon.controls.size(), param.prediction_horizon);
+  EXPECT_LT(mpc_result.ctrl_cmd_horizon.controls.front().steering_tire_angle, 0.0f);
+  EXPECT_LT(mpc_result.ctrl_cmd_horizon.controls.front().steering_tire_rotation_rate, 0.0f);
 }
 
 TEST_F(MPCTest, OsqpCalculate)
 {
-  auto node = autoware::agnocast_wrapper::Node("mpc_test_node", rclcpp::NodeOptions{});
-  auto mpc = std::make_unique<MPC>(node);
+  auto mpc = std::make_unique<MPC>();
   initializeMPC(*mpc);
   const auto current_kinematics = makeOdometry(dummy_straight_trajectory.points.front().pose, 0.0);
   mpc->setReferenceTrajectory(dummy_straight_trajectory, trajectory_param, current_kinematics);
@@ -270,30 +256,24 @@ TEST_F(MPCTest, OsqpCalculate)
   mpc->setVehicleModel(vehicle_model_ptr);
   ASSERT_TRUE(mpc->hasVehicleModel());
 
-  std::shared_ptr<QPSolverInterface> qpsolver_ptr =
-    std::make_shared<QPSolverOSQP>(logger, node.get_clock());
+  std::shared_ptr<QPSolverInterface> qpsolver_ptr = std::make_shared<QPSolverOSQP>();
   mpc->setQPSolver(qpsolver_ptr);
   ASSERT_TRUE(mpc->hasQPSolver());
 
   // Calculate MPC
-  Lateral ctrl_cmd;
-  Trajectory pred_traj;
-  Float32MultiArrayStamped diag;
-  LateralHorizon ctrl_cmd_horizon;
   const auto odom = makeOdometry(pose_zero, default_velocity);
-  EXPECT_TRUE(
-    mpc->calculateMPC(neutral_steer, odom, ctrl_cmd, pred_traj, diag, ctrl_cmd_horizon).result);
-  EXPECT_EQ(ctrl_cmd.steering_tire_angle, 0.0f);
-  EXPECT_EQ(ctrl_cmd.steering_tire_rotation_rate, 0.0f);
-  EXPECT_EQ(ctrl_cmd_horizon.controls.size(), param.prediction_horizon);
-  EXPECT_EQ(ctrl_cmd_horizon.controls.front().steering_tire_angle, 0.0f);
-  EXPECT_EQ(ctrl_cmd_horizon.controls.front().steering_tire_rotation_rate, 0.0f);
+  const auto mpc_result = mpc->calculateMPC(neutral_steer, odom, odom.header.stamp);
+  EXPECT_TRUE(mpc_result.result);
+  EXPECT_EQ(mpc_result.ctrl_cmd.steering_tire_angle, 0.0f);
+  EXPECT_EQ(mpc_result.ctrl_cmd.steering_tire_rotation_rate, 0.0f);
+  EXPECT_EQ(mpc_result.ctrl_cmd_horizon.controls.size(), param.prediction_horizon);
+  EXPECT_EQ(mpc_result.ctrl_cmd_horizon.controls.front().steering_tire_angle, 0.0f);
+  EXPECT_EQ(mpc_result.ctrl_cmd_horizon.controls.front().steering_tire_rotation_rate, 0.0f);
 }
 
 TEST_F(MPCTest, OsqpCalculateRightTurn)
 {
-  auto node = autoware::agnocast_wrapper::Node("mpc_test_node", rclcpp::NodeOptions{});
-  auto mpc = std::make_unique<MPC>(node);
+  auto mpc = std::make_unique<MPC>();
   initializeMPC(*mpc);
   const auto current_kinematics =
     makeOdometry(dummy_right_turn_trajectory.points.front().pose, 0.0);
@@ -304,24 +284,19 @@ TEST_F(MPCTest, OsqpCalculateRightTurn)
   mpc->setVehicleModel(vehicle_model_ptr);
   ASSERT_TRUE(mpc->hasVehicleModel());
 
-  std::shared_ptr<QPSolverInterface> qpsolver_ptr =
-    std::make_shared<QPSolverOSQP>(logger, node.get_clock());
+  std::shared_ptr<QPSolverInterface> qpsolver_ptr = std::make_shared<QPSolverOSQP>();
   mpc->setQPSolver(qpsolver_ptr);
   ASSERT_TRUE(mpc->hasQPSolver());
 
   // Calculate MPC
-  Lateral ctrl_cmd;
-  Trajectory pred_traj;
-  Float32MultiArrayStamped diag;
-  LateralHorizon ctrl_cmd_horizon;
   const auto odom = makeOdometry(pose_zero, default_velocity);
-  ASSERT_TRUE(
-    mpc->calculateMPC(neutral_steer, odom, ctrl_cmd, pred_traj, diag, ctrl_cmd_horizon).result);
-  EXPECT_LT(ctrl_cmd.steering_tire_angle, 0.0f);
-  EXPECT_LT(ctrl_cmd.steering_tire_rotation_rate, 0.0f);
-  EXPECT_EQ(ctrl_cmd_horizon.controls.size(), param.prediction_horizon);
-  EXPECT_LT(ctrl_cmd_horizon.controls.front().steering_tire_angle, 0.0f);
-  EXPECT_LT(ctrl_cmd_horizon.controls.front().steering_tire_rotation_rate, 0.0f);
+  const auto mpc_result = mpc->calculateMPC(neutral_steer, odom, odom.header.stamp);
+  ASSERT_TRUE(mpc_result.result);
+  EXPECT_LT(mpc_result.ctrl_cmd.steering_tire_angle, 0.0f);
+  EXPECT_LT(mpc_result.ctrl_cmd.steering_tire_rotation_rate, 0.0f);
+  EXPECT_EQ(mpc_result.ctrl_cmd_horizon.controls.size(), param.prediction_horizon);
+  EXPECT_LT(mpc_result.ctrl_cmd_horizon.controls.front().steering_tire_angle, 0.0f);
+  EXPECT_LT(mpc_result.ctrl_cmd_horizon.controls.front().steering_tire_rotation_rate, 0.0f);
 }
 
 TEST_F(MPCTest, OsqpSteerRateLimitByCurvatureIsSymmetricInTurnDirection)
@@ -337,8 +312,7 @@ TEST_F(MPCTest, OsqpSteerRateLimitByCurvatureIsSymmetricInTurnDirection)
   // the curvature lookup would throttle one turn direction but not the other.
   const double straight_steer_rate_lim = 0.01;  // [rad/s]
   const auto solve = [&](const Trajectory & trajectory) {
-    auto node = autoware::agnocast_wrapper::Node("mpc_test_node", rclcpp::NodeOptions{});
-    auto mpc = std::make_unique<MPC>(node);
+    auto mpc = std::make_unique<MPC>();
     initializeMPC(*mpc);
     mpc->m_steer_rate_lim_map_by_curvature = {
       {0.0, straight_steer_rate_lim}, {0.1, steer_rate_lim}};
@@ -346,16 +320,12 @@ TEST_F(MPCTest, OsqpSteerRateLimitByCurvatureIsSymmetricInTurnDirection)
     mpc->setReferenceTrajectory(trajectory, trajectory_param, current_kinematics);
     mpc->setVehicleModel(
       std::make_shared<KinematicsBicycleModel>(wheelbase, steer_limit, steer_tau));
-    mpc->setQPSolver(std::make_shared<QPSolverOSQP>(logger, node.get_clock()));
+    mpc->setQPSolver(std::make_shared<QPSolverOSQP>());
 
-    Lateral ctrl_cmd;
-    Trajectory pred_traj;
-    Float32MultiArrayStamped diag;
-    LateralHorizon ctrl_cmd_horizon;
     const auto odom = makeOdometry(pose_zero, default_velocity);
-    EXPECT_TRUE(
-      mpc->calculateMPC(neutral_steer, odom, ctrl_cmd, pred_traj, diag, ctrl_cmd_horizon).result);
-    return ctrl_cmd.steering_tire_angle;
+    const auto mpc_result = mpc->calculateMPC(neutral_steer, odom, odom.header.stamp);
+    EXPECT_TRUE(mpc_result.result);
+    return mpc_result.ctrl_cmd.steering_tire_angle;
   };
 
   const float right_turn_steer = solve(dummy_right_turn_trajectory);
@@ -369,8 +339,7 @@ TEST_F(MPCTest, OsqpSteerRateLimitByCurvatureIsSymmetricInTurnDirection)
 
 TEST_F(MPCTest, KinematicsNoDelayCalculate)
 {
-  auto node = autoware::agnocast_wrapper::Node("mpc_test_node", rclcpp::NodeOptions{});
-  auto mpc = std::make_unique<MPC>(node);
+  auto mpc = std::make_unique<MPC>();
   initializeMPC(*mpc);
 
   std::shared_ptr<VehicleModelInterface> vehicle_model_ptr =
@@ -388,24 +357,19 @@ TEST_F(MPCTest, KinematicsNoDelayCalculate)
   const auto current_kinematics = makeOdometry(dummy_straight_trajectory.points.front().pose, 0.0);
   mpc->setReferenceTrajectory(dummy_straight_trajectory, trajectory_param, current_kinematics);
   // Calculate MPC
-  Lateral ctrl_cmd;
-  Trajectory pred_traj;
-  Float32MultiArrayStamped diag;
-  LateralHorizon ctrl_cmd_horizon;
   const auto odom = makeOdometry(pose_zero, default_velocity);
-  ASSERT_TRUE(
-    mpc->calculateMPC(neutral_steer, odom, ctrl_cmd, pred_traj, diag, ctrl_cmd_horizon).result);
-  EXPECT_EQ(ctrl_cmd.steering_tire_angle, 0.0f);
-  EXPECT_EQ(ctrl_cmd.steering_tire_rotation_rate, 0.0f);
-  EXPECT_EQ(ctrl_cmd_horizon.controls.size(), param.prediction_horizon);
-  EXPECT_EQ(ctrl_cmd_horizon.controls.front().steering_tire_angle, 0.0f);
-  EXPECT_EQ(ctrl_cmd_horizon.controls.front().steering_tire_rotation_rate, 0.0f);
+  const auto mpc_result = mpc->calculateMPC(neutral_steer, odom, odom.header.stamp);
+  ASSERT_TRUE(mpc_result.result);
+  EXPECT_EQ(mpc_result.ctrl_cmd.steering_tire_angle, 0.0f);
+  EXPECT_EQ(mpc_result.ctrl_cmd.steering_tire_rotation_rate, 0.0f);
+  EXPECT_EQ(mpc_result.ctrl_cmd_horizon.controls.size(), param.prediction_horizon);
+  EXPECT_EQ(mpc_result.ctrl_cmd_horizon.controls.front().steering_tire_angle, 0.0f);
+  EXPECT_EQ(mpc_result.ctrl_cmd_horizon.controls.front().steering_tire_rotation_rate, 0.0f);
 }
 
 TEST_F(MPCTest, KinematicsNoDelayCalculateRightTurn)
 {
-  auto node = autoware::agnocast_wrapper::Node("mpc_test_node", rclcpp::NodeOptions{});
-  auto mpc = std::make_unique<MPC>(node);
+  auto mpc = std::make_unique<MPC>();
   initializeMPC(*mpc);
   const auto current_kinematics =
     makeOdometry(dummy_right_turn_trajectory.points.front().pose, 0.0);
@@ -424,24 +388,19 @@ TEST_F(MPCTest, KinematicsNoDelayCalculateRightTurn)
   mpc->initializeLowPassFilters(steering_lpf_cutoff_hz, error_deriv_lpf_cutoff_hz);
 
   // Calculate MPC
-  Lateral ctrl_cmd;
-  Trajectory pred_traj;
-  Float32MultiArrayStamped diag;
-  LateralHorizon ctrl_cmd_horizon;
   const auto odom = makeOdometry(pose_zero, default_velocity);
-  ASSERT_TRUE(
-    mpc->calculateMPC(neutral_steer, odom, ctrl_cmd, pred_traj, diag, ctrl_cmd_horizon).result);
-  EXPECT_LT(ctrl_cmd.steering_tire_angle, 0.0f);
-  EXPECT_LT(ctrl_cmd.steering_tire_rotation_rate, 0.0f);
-  EXPECT_EQ(ctrl_cmd_horizon.controls.size(), param.prediction_horizon);
-  EXPECT_LT(ctrl_cmd_horizon.controls.front().steering_tire_angle, 0.0f);
-  EXPECT_LT(ctrl_cmd_horizon.controls.front().steering_tire_rotation_rate, 0.0f);
+  const auto mpc_result = mpc->calculateMPC(neutral_steer, odom, odom.header.stamp);
+  ASSERT_TRUE(mpc_result.result);
+  EXPECT_LT(mpc_result.ctrl_cmd.steering_tire_angle, 0.0f);
+  EXPECT_LT(mpc_result.ctrl_cmd.steering_tire_rotation_rate, 0.0f);
+  EXPECT_EQ(mpc_result.ctrl_cmd_horizon.controls.size(), param.prediction_horizon);
+  EXPECT_LT(mpc_result.ctrl_cmd_horizon.controls.front().steering_tire_angle, 0.0f);
+  EXPECT_LT(mpc_result.ctrl_cmd_horizon.controls.front().steering_tire_rotation_rate, 0.0f);
 }
 
 TEST_F(MPCTest, DynamicCalculate)
 {
-  auto node = autoware::agnocast_wrapper::Node("mpc_test_node", rclcpp::NodeOptions{});
-  auto mpc = std::make_unique<MPC>(node);
+  auto mpc = std::make_unique<MPC>();
   initializeMPC(*mpc);
 
   std::shared_ptr<VehicleModelInterface> vehicle_model_ptr =
@@ -454,24 +413,19 @@ TEST_F(MPCTest, DynamicCalculate)
   ASSERT_TRUE(mpc->hasQPSolver());
 
   // Calculate MPC
-  Lateral ctrl_cmd;
-  Trajectory pred_traj;
-  Float32MultiArrayStamped diag;
-  LateralHorizon ctrl_cmd_horizon;
   const auto odom = makeOdometry(pose_zero, default_velocity);
-  ASSERT_TRUE(
-    mpc->calculateMPC(neutral_steer, odom, ctrl_cmd, pred_traj, diag, ctrl_cmd_horizon).result);
-  EXPECT_EQ(ctrl_cmd.steering_tire_angle, 0.0f);
-  EXPECT_EQ(ctrl_cmd.steering_tire_rotation_rate, 0.0f);
-  EXPECT_EQ(ctrl_cmd_horizon.controls.size(), param.prediction_horizon);
-  EXPECT_EQ(ctrl_cmd_horizon.controls.front().steering_tire_angle, 0.0f);
-  EXPECT_EQ(ctrl_cmd_horizon.controls.front().steering_tire_rotation_rate, 0.0f);
+  const auto mpc_result = mpc->calculateMPC(neutral_steer, odom, odom.header.stamp);
+  ASSERT_TRUE(mpc_result.result);
+  EXPECT_EQ(mpc_result.ctrl_cmd.steering_tire_angle, 0.0f);
+  EXPECT_EQ(mpc_result.ctrl_cmd.steering_tire_rotation_rate, 0.0f);
+  EXPECT_EQ(mpc_result.ctrl_cmd_horizon.controls.size(), param.prediction_horizon);
+  EXPECT_EQ(mpc_result.ctrl_cmd_horizon.controls.front().steering_tire_angle, 0.0f);
+  EXPECT_EQ(mpc_result.ctrl_cmd_horizon.controls.front().steering_tire_rotation_rate, 0.0f);
 }
 
 TEST_F(MPCTest, MultiSolveWithBuffer)
 {
-  auto node = autoware::agnocast_wrapper::Node("mpc_test_node", rclcpp::NodeOptions{});
-  auto mpc = std::make_unique<MPC>(node);
+  auto mpc = std::make_unique<MPC>();
   std::shared_ptr<VehicleModelInterface> vehicle_model_ptr =
     std::make_shared<KinematicsBicycleModel>(wheelbase, steer_limit, steer_tau);
   mpc->setVehicleModel(vehicle_model_ptr);
@@ -483,52 +437,55 @@ TEST_F(MPCTest, MultiSolveWithBuffer)
 
   mpc->m_input_buffer = {0.0, 0.0, 0.0};
   // Calculate MPC
-  Lateral ctrl_cmd;
-  Trajectory pred_traj;
-  Float32MultiArrayStamped diag;
-  LateralHorizon ctrl_cmd_horizon;
   const auto odom = makeOdometry(pose_zero, default_velocity);
 
-  ASSERT_TRUE(
-    mpc->calculateMPC(neutral_steer, odom, ctrl_cmd, pred_traj, diag, ctrl_cmd_horizon).result);
-  EXPECT_EQ(ctrl_cmd.steering_tire_angle, 0.0f);
-  EXPECT_EQ(ctrl_cmd.steering_tire_rotation_rate, 0.0f);
-  EXPECT_EQ(mpc->m_input_buffer.size(), size_t(3));
-  EXPECT_EQ(ctrl_cmd_horizon.controls.size(), param.prediction_horizon);
-  EXPECT_EQ(ctrl_cmd_horizon.controls.front().steering_tire_angle, 0.0f);
-  EXPECT_EQ(ctrl_cmd_horizon.controls.front().steering_tire_rotation_rate, 0.0f);
-  ASSERT_TRUE(
-    mpc->calculateMPC(neutral_steer, odom, ctrl_cmd, pred_traj, diag, ctrl_cmd_horizon).result);
-  EXPECT_EQ(ctrl_cmd.steering_tire_angle, 0.0f);
-  EXPECT_EQ(ctrl_cmd.steering_tire_rotation_rate, 0.0f);
-  EXPECT_EQ(mpc->m_input_buffer.size(), size_t(3));
-  EXPECT_EQ(ctrl_cmd_horizon.controls.size(), param.prediction_horizon);
-  EXPECT_EQ(ctrl_cmd_horizon.controls.front().steering_tire_angle, 0.0f);
-  EXPECT_EQ(ctrl_cmd_horizon.controls.front().steering_tire_rotation_rate, 0.0f);
-  ASSERT_TRUE(
-    mpc->calculateMPC(neutral_steer, odom, ctrl_cmd, pred_traj, diag, ctrl_cmd_horizon).result);
-  EXPECT_EQ(ctrl_cmd.steering_tire_angle, 0.0f);
-  EXPECT_EQ(ctrl_cmd.steering_tire_rotation_rate, 0.0f);
-  EXPECT_EQ(mpc->m_input_buffer.size(), size_t(3));
-  EXPECT_EQ(ctrl_cmd_horizon.controls.size(), param.prediction_horizon);
-  EXPECT_EQ(ctrl_cmd_horizon.controls.front().steering_tire_angle, 0.0f);
-  EXPECT_EQ(ctrl_cmd_horizon.controls.front().steering_tire_rotation_rate, 0.0f);
-  ASSERT_TRUE(
-    mpc->calculateMPC(neutral_steer, odom, ctrl_cmd, pred_traj, diag, ctrl_cmd_horizon).result);
-  EXPECT_EQ(ctrl_cmd.steering_tire_angle, 0.0f);
-  EXPECT_EQ(ctrl_cmd.steering_tire_rotation_rate, 0.0f);
-  EXPECT_EQ(mpc->m_input_buffer.size(), size_t(3));
-  EXPECT_EQ(ctrl_cmd_horizon.controls.size(), param.prediction_horizon);
-  EXPECT_EQ(ctrl_cmd_horizon.controls.front().steering_tire_angle, 0.0f);
-  EXPECT_EQ(ctrl_cmd_horizon.controls.front().steering_tire_rotation_rate, 0.0f);
+  {
+    const auto mpc_result = mpc->calculateMPC(neutral_steer, odom, odom.header.stamp);
+    ASSERT_TRUE(mpc_result.result);
+    EXPECT_EQ(mpc_result.ctrl_cmd.steering_tire_angle, 0.0f);
+    EXPECT_EQ(mpc_result.ctrl_cmd.steering_tire_rotation_rate, 0.0f);
+    EXPECT_EQ(mpc->m_input_buffer.size(), size_t(3));
+    EXPECT_EQ(mpc_result.ctrl_cmd_horizon.controls.size(), param.prediction_horizon);
+    EXPECT_EQ(mpc_result.ctrl_cmd_horizon.controls.front().steering_tire_angle, 0.0f);
+    EXPECT_EQ(mpc_result.ctrl_cmd_horizon.controls.front().steering_tire_rotation_rate, 0.0f);
+  }
+  {
+    const auto mpc_result = mpc->calculateMPC(neutral_steer, odom, odom.header.stamp);
+    ASSERT_TRUE(mpc_result.result);
+    EXPECT_EQ(mpc_result.ctrl_cmd.steering_tire_angle, 0.0f);
+    EXPECT_EQ(mpc_result.ctrl_cmd.steering_tire_rotation_rate, 0.0f);
+    EXPECT_EQ(mpc->m_input_buffer.size(), size_t(3));
+    EXPECT_EQ(mpc_result.ctrl_cmd_horizon.controls.size(), param.prediction_horizon);
+    EXPECT_EQ(mpc_result.ctrl_cmd_horizon.controls.front().steering_tire_angle, 0.0f);
+    EXPECT_EQ(mpc_result.ctrl_cmd_horizon.controls.front().steering_tire_rotation_rate, 0.0f);
+  }
+  {
+    const auto mpc_result = mpc->calculateMPC(neutral_steer, odom, odom.header.stamp);
+    ASSERT_TRUE(mpc_result.result);
+    EXPECT_EQ(mpc_result.ctrl_cmd.steering_tire_angle, 0.0f);
+    EXPECT_EQ(mpc_result.ctrl_cmd.steering_tire_rotation_rate, 0.0f);
+    EXPECT_EQ(mpc->m_input_buffer.size(), size_t(3));
+    EXPECT_EQ(mpc_result.ctrl_cmd_horizon.controls.size(), param.prediction_horizon);
+    EXPECT_EQ(mpc_result.ctrl_cmd_horizon.controls.front().steering_tire_angle, 0.0f);
+    EXPECT_EQ(mpc_result.ctrl_cmd_horizon.controls.front().steering_tire_rotation_rate, 0.0f);
+  }
+  {
+    const auto mpc_result = mpc->calculateMPC(neutral_steer, odom, odom.header.stamp);
+    ASSERT_TRUE(mpc_result.result);
+    EXPECT_EQ(mpc_result.ctrl_cmd.steering_tire_angle, 0.0f);
+    EXPECT_EQ(mpc_result.ctrl_cmd.steering_tire_rotation_rate, 0.0f);
+    EXPECT_EQ(mpc->m_input_buffer.size(), size_t(3));
+    EXPECT_EQ(mpc_result.ctrl_cmd_horizon.controls.size(), param.prediction_horizon);
+    EXPECT_EQ(mpc_result.ctrl_cmd_horizon.controls.front().steering_tire_angle, 0.0f);
+    EXPECT_EQ(mpc_result.ctrl_cmd_horizon.controls.front().steering_tire_rotation_rate, 0.0f);
+  }
 }
 
 TEST_F(MPCTest, PassthroughPredictionStartsAtEgoAndIncludesRateAndActuatorDelay)
 {
-  auto node =
-    autoware::agnocast_wrapper::Node("mpc_passthrough_prediction_test_node", rclcpp::NodeOptions{});
-  auto mpc = std::make_unique<MPC>(node);
-  mpc->setClock(node.get_clock());
+  auto clock = std::make_shared<rclcpp::Clock>(RCL_ROS_TIME);
+  auto mpc = std::make_unique<MPC>();
+  mpc->setClock(clock);
   mpc->setVehicleModel(std::make_shared<KinematicsBicycleModel>(wheelbase, steer_limit, steer_tau));
   initializeMPC(*mpc);
   mpc->m_use_temporal_trajectory = true;
@@ -554,16 +511,13 @@ TEST_F(MPCTest, PassthroughPredictionStartsAtEgoAndIncludesRateAndActuatorDelay)
   filtering_param.extend_trajectory_for_end_yaw_control = false;
   mpc->setReferenceTrajectory(reference, filtering_param, odom);
 
-  Lateral ctrl_cmd;
-  Trajectory predicted;
-  Float32MultiArrayStamped diagnostic;
-  LateralHorizon horizon;
-  const auto received_at = node.now();
-  ASSERT_TRUE(mpc
-                ->calculateTrajectorySteeringPassthrough(
-                  neutral_steer, odom, ctrl_cmd, predicted, diagnostic, horizon,
-                  std::optional<rclcpp::Time>{received_at})
-                .result);
+  const auto received_at = clock->now();
+  const auto mpc_result = mpc->calculateTrajectorySteeringPassthrough(
+    neutral_steer, odom, std::optional<rclcpp::Time>{received_at}, odom.header.stamp);
+  ASSERT_TRUE(mpc_result.result);
+  const auto & ctrl_cmd = mpc_result.ctrl_cmd;
+  const auto & predicted = mpc_result.predicted_trajectory;
+  const auto & horizon = mpc_result.ctrl_cmd_horizon;
 
   ASSERT_GT(predicted.points.size(), 2U);
   EXPECT_DOUBLE_EQ(predicted.points.front().pose.position.x, ego_pose.position.x);
@@ -582,9 +536,7 @@ TEST_F(MPCTest, PassthroughPredictionStartsAtEgoAndIncludesRateAndActuatorDelay)
 
 TEST_F(MPCTest, SyncingPassthroughFilterPreservesDelayAndRawCommandHistory)
 {
-  auto node =
-    autoware::agnocast_wrapper::Node("mpc_passthrough_filter_test_node", rclcpp::NodeOptions{});
-  auto mpc = std::make_unique<MPC>(node);
+  auto mpc = std::make_unique<MPC>();
   mpc->setVehicleModel(std::make_shared<KinematicsBicycleModel>(wheelbase, steer_limit, steer_tau));
   mpc->setQPSolver(std::make_shared<QPSolverEigenLeastSquareLLT>());
   initializeMPC(*mpc);
@@ -596,13 +548,9 @@ TEST_F(MPCTest, SyncingPassthroughFilterPreservesDelayAndRawCommandHistory)
   EXPECT_EQ(mpc->m_input_buffer, std::deque<double>({0.0}));
   EXPECT_DOUBLE_EQ(mpc->m_raw_steer_cmd_prev, 0.0);
 
-  Lateral ctrl_cmd;
-  Trajectory predicted;
-  Float32MultiArrayStamped diagnostic;
-  LateralHorizon horizon;
   const auto odom = makeOdometry(pose_zero, default_velocity);
-  ASSERT_TRUE(
-    mpc->calculateMPC(neutral_steer, odom, ctrl_cmd, predicted, diagnostic, horizon).result);
-  EXPECT_GT(ctrl_cmd.steering_tire_angle, 0.1f);
+  const auto mpc_result = mpc->calculateMPC(neutral_steer, odom, odom.header.stamp);
+  ASSERT_TRUE(mpc_result.result);
+  EXPECT_GT(mpc_result.ctrl_cmd.steering_tire_angle, 0.1f);
 }
 }  // namespace autoware::motion::control::mpc_lateral_controller
