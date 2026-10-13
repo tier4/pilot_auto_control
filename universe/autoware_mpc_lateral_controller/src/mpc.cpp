@@ -162,7 +162,8 @@ MpcResult MPC::calculateMPC(
     applyVelocityDynamicsFilter(m_reference_trajectory, current_kinematics);
 
   // get the necessary data
-  const auto get_data_result = getData(reference_trajectory, current_steer, current_kinematics);
+  const auto get_data_result =
+    getData(reference_trajectory, current_steer, current_kinematics, rclcpp::Time(stamp));
   if (!get_data_result) {
     MpcResult failure_result{false, fmt::format("getting MPC Data ({}).", get_data_result.error())};
     setHeader(failure_result, stamp, m_reference_trajectory_frame_id);
@@ -259,7 +260,7 @@ MpcResult MPC::calculateMPC(
     mpc_matrix, x0_delayed, Uex, u_filtered, current_steer.steering_tire_angle, prediction_dt));
 
   // save the control command for the steering prediction
-  m_steering_predictor->storeSteerCmd(u_filtered);
+  m_steering_predictor->storeSteerCmd(u_filtered, rclcpp::Time(stamp));
 
   // save input to buffer for delay compensation
   m_input_buffer.push_back(ctrl_cmd.steering_tire_angle);
@@ -468,6 +469,7 @@ MpcResult MPC::calculateTrajectorySteeringPassthrough(
   const std::optional<rclcpp::Time> & trajectory_received_at,
   const builtin_interfaces::msg::Time & stamp)
 {
+  const rclcpp::Time now(stamp);
   // Nearest-point debug messages, filled once getData() succeeds, as calculateMPC() does.
   std::optional<MpcDebugTopicMessage> debug_msgs{};
   const auto make_debug_msgs = [this](const MPCData & mpc_data) {
@@ -504,7 +506,8 @@ MpcResult MPC::calculateTrajectorySteeringPassthrough(
     // Preserve the original distance-based passthrough behavior for spatial trajectories.
     const auto reference_trajectory =
       applyVelocityDynamicsFilter(m_reference_trajectory, current_kinematics);
-    const auto get_data_result = getData(reference_trajectory, current_steer, current_kinematics);
+    const auto get_data_result =
+      getData(reference_trajectory, current_steer, current_kinematics, now);
     if (!get_data_result) {
       return make_failure(fmt::format("getting MPC Data ({}).", get_data_result.error()));
     }
@@ -564,7 +567,7 @@ MpcResult MPC::calculateTrajectorySteeringPassthrough(
     if (predicted_trajectory.points.size() < 2) {
       return make_failure("no valid passthrough prediction remains.");
     }
-    m_steering_predictor->storeSteerCmd(u_saturated);
+    m_steering_predictor->storeSteerCmd(u_saturated, now);
     if (!m_input_buffer.empty()) {
       m_input_buffer.push_back(u_saturated);
       m_input_buffer.pop_front();
@@ -583,7 +586,7 @@ MpcResult MPC::calculateTrajectorySteeringPassthrough(
   if (!trajectory_received_at) {
     return make_failure("steering passthrough trajectory receipt time is unavailable.");
   }
-  const double trajectory_elapsed_s = (m_clock->now() - *trajectory_received_at).seconds();
+  const double trajectory_elapsed_s = (now - *trajectory_received_at).seconds();
   if (
     !std::isfinite(trajectory_elapsed_s) || trajectory_elapsed_s < 0.0 ||
     trajectory_elapsed_s > m_steering_passthrough_timeout_s ||
@@ -594,8 +597,8 @@ MpcResult MPC::calculateTrajectorySteeringPassthrough(
   const auto reference_trajectory =
     applyVelocityDynamicsFilter(m_reference_trajectory, current_kinematics);
 
-  const auto get_data_result =
-    getData(reference_trajectory, current_steer, current_kinematics, false, trajectory_elapsed_s);
+  const auto get_data_result = getData(
+    reference_trajectory, current_steer, current_kinematics, now, false, trajectory_elapsed_s);
   if (!get_data_result) {
     return make_failure(fmt::format("getting MPC Data ({}).", get_data_result.error()));
   }
@@ -685,7 +688,7 @@ MpcResult MPC::calculateTrajectorySteeringPassthrough(
   }
 
   // Keep MPC's delay and steering-prediction history aligned with issued passthrough commands.
-  m_steering_predictor->storeSteerCmd(u_limited);
+  m_steering_predictor->storeSteerCmd(u_limited, now);
   if (!m_input_buffer.empty()) {
     m_input_buffer.push_back(u_limited);
     m_input_buffer.pop_front();
@@ -696,10 +699,10 @@ MpcResult MPC::calculateTrajectorySteeringPassthrough(
   diagnostic = generatePassthroughDiagData(
     mpc_reference_trajectory, mpc_data, ctrl_cmd, u_raw, m_vehicle_model_ptr->getWheelbase(),
     current_kinematics);
-  // Keep the MPC diagnostic indexes (16-26) reserved for MPC-only quantities.
-  diagnostic.data.resize(27, std::numeric_limits<float>::quiet_NaN());
-  // Passthrough-only diagnostics: [27] time since receipt, [28] issued index, [29] interval end,
-  // [30] steering after the rate limit.
+  // Keep the MPC diagnostic indexes (16-31) reserved for MPC-only quantities.
+  diagnostic.data.resize(32, std::numeric_limits<float>::quiet_NaN());
+  // Passthrough-only diagnostics: [32] time since receipt, [33] issued index, [34] interval end,
+  // [35] steering after the rate limit.
   diagnostic.data.push_back(static_cast<float>(trajectory_elapsed_s));
   diagnostic.data.push_back(static_cast<float>(*first_command_index));
   diagnostic.data.push_back(
@@ -762,6 +765,11 @@ Float32MultiArrayStamped MPC::generateDiagData(
   append_diag(mpc_data.temporal_observation_used ? 1.0 : 0.0);  // [24] observation used
   append_diag(mpc_data.temporal_window_min);                    // [25] temporal window min
   append_diag(mpc_data.temporal_window_max);                    // [26] temporal window max
+  append_diag(m_dlat_before_lpf);   // [27] lateral error derivative before the low pass filter
+  append_diag(m_dyaw_before_lpf);   // [28] yaw error derivative before the low pass filter
+  append_diag(m_dlat);              // [29] lateral error derivative
+  append_diag(m_dyaw);              // [30] yaw error derivative
+  append_diag(m_qp_solve_time_ms);  // [31] wall time the solver call took [ms]
 
   return diagnostic;
 }
@@ -790,7 +798,8 @@ void MPC::setReferenceTrajectory(
     const auto [success_resample, resampled] = MPCUtils::resampleMPCTrajectoryByDistance(
       mpc_traj_raw, param.traj_resample_dist, nearest_seg_idx, ego_offset_to_segment);
     if (!success_resample) {
-      warn_throttle("[setReferenceTrajectory] spline error when resampling by distance");
+      AW_MPC_WARN_THROTTLE(
+        *m_writer, 3.0, "[setReferenceTrajectory] spline error when resampling by distance");
       return;
     }
     mpc_traj_resampled = resampled;
@@ -812,7 +821,7 @@ void MPC::setReferenceTrajectory(
       !filt_vector(param.path_filter_moving_ave_num, mpc_traj_smoothed.y) ||
       !filt_vector(param.path_filter_moving_ave_num, mpc_traj_smoothed.yaw) ||
       !filt_vector(param.path_filter_moving_ave_num, mpc_traj_smoothed.vx)) {
-      RCLCPP_DEBUG(m_logger, "path callback: filtering error. stop filtering.");
+      AW_MPC_DEBUG(*m_writer, "path callback: filtering error. stop filtering.");
       mpc_traj_smoothed = mpc_traj_resampled;
     }
   }
@@ -832,7 +841,7 @@ void MPC::setReferenceTrajectory(
   // calculate yaw angle
   const bool use_input_yaw_for_short_segment = m_use_temporal_trajectory;
   MPCUtils::calcTrajectoryYawFromXY(
-    mpc_traj_smoothed, m_is_forward_shift, use_input_yaw_for_short_segment);
+    *m_writer, mpc_traj_smoothed, m_is_forward_shift, use_input_yaw_for_short_segment);
   MPCUtils::convertEulerAngleToMonotonic(mpc_traj_smoothed.yaw);
 
   // calculate curvature
@@ -854,11 +863,6 @@ void MPC::setReferenceTrajectory(
   last_point.relative_time += 100.0;  // extra time to prevent mpc calc failure due to short time
   last_point.vx = 0.0;                // stop velocity at a terminal point
   mpc_traj_smoothed.push_back(last_point);
-
-  if (!mpc_traj_smoothed.size()) {
-    RCLCPP_DEBUG(m_logger, "path callback: trajectory size is undesired.");
-    return;
-  }
 
   mpc_traj_smoothed.stamp = trajectory_msg.header.stamp;
 
@@ -890,8 +894,8 @@ void MPC::syncSteeringCmdFilterOnly(const double steering_tire_angle)
 
 tl::expected<MPCData, std::string> MPC::getData(
   const MPCTrajectory & traj, const SteeringReport & current_steer,
-  const Odometry & current_kinematics, const bool require_prediction_horizon,
-  const std::optional<double> temporal_reference_time)
+  const Odometry & current_kinematics, const rclcpp::Time & stamp,
+  const bool require_prediction_horizon, const std::optional<double> temporal_reference_time)
 {
   const auto current_pose = current_kinematics.pose.pose;
 
@@ -900,9 +904,9 @@ tl::expected<MPCData, std::string> MPC::getData(
     const double traj_start_time = traj.relative_time.front();
     const double traj_end_time = traj.relative_time.back();
 
-    const double elapsed_time = temporal_reference_time
-                                  ? *temporal_reference_time
-                                  : (m_clock->now() - rclcpp::Time(traj.stamp)).seconds();
+    const rclcpp::Time traj_stamp(traj.stamp);
+    const double elapsed_time =
+      temporal_reference_time ? *temporal_reference_time : (stamp - traj_stamp).seconds();
     const double fused_time = std::clamp(elapsed_time, traj_start_time, traj_end_time);
     data.temporal_predicted_time = fused_time;
     data.temporal_fused_time = fused_time;
@@ -928,7 +932,7 @@ tl::expected<MPCData, std::string> MPC::getData(
     tf2::getYaw(current_pose.orientation) - tf2::getYaw(data.nearest_pose.orientation));
 
   // get predicted steer
-  data.predicted_steer = m_steering_predictor->calcSteerPrediction();
+  data.predicted_steer = m_steering_predictor->calcSteerPrediction(stamp);
 
   if (m_publish_debug_trajectories) {
     const auto autoware_traj = MPCUtils::convertToAutowareTrajectory(traj);
@@ -1040,13 +1044,15 @@ VectorXd MPC::getInitialState(const MPCData & data)
     double dyaw = (yaw_err - m_yaw_error_prev) / m_ctrl_period;
     m_lateral_error_prev = lat_err;
     m_yaw_error_prev = yaw_err;
+    m_dlat_before_lpf = dlat;
+    m_dyaw_before_lpf = dyaw;
     dlat = m_lpf_lateral_error.filter(dlat);
     dyaw = m_lpf_yaw_error.filter(dyaw);
+    m_dlat = dlat;
+    m_dyaw = dyaw;
     x0 << lat_err, dlat, yaw_err, dyaw;
-    RCLCPP_DEBUG(m_logger, "(before lpf) dot_lat_err = %f, dot_yaw_err = %f", dlat, dyaw);
-    RCLCPP_DEBUG(m_logger, "(after lpf) dot_lat_err = %f, dot_yaw_err = %f", dlat, dyaw);
   } else {
-    RCLCPP_ERROR(m_logger, "vehicle_model_type is undefined");
+    AW_MPC_ERROR(*m_writer, "vehicle_model_type is undefined");
   }
   return x0;
 }
@@ -1074,7 +1080,7 @@ tl::expected<VectorXd, std::string> MPC::updateStateForDelayCompensation(
       k = autoware::interpolation::lerp(traj.relative_time, traj.k, mpc_curr_time) * sign_vx;
       v = autoware::interpolation::lerp(traj.relative_time, traj.vx, mpc_curr_time);
     } catch (const std::exception & e) {
-      RCLCPP_ERROR(m_logger, "mpc resample failed at delay compensation, stop mpc: %s", e.what());
+      AW_MPC_ERROR(*m_writer, "mpc resample failed at delay compensation, stop mpc: {}", e.what());
       return tl::make_unexpected(std::string(e.what()));
     }
 
@@ -1305,17 +1311,15 @@ tl::expected<VectorXd, std::string> MPC::executeOptimization(
   const auto solve_result = m_qpsolver_ptr->solve(H, f.transpose(), A, lb, ub, lbA, ubA, Uex);
   auto t_end = std::chrono::system_clock::now();
   if (!solve_result.success) {
-    RCLCPP_WARN(m_logger, "%s", solve_result.warning_message.c_str());
+    AW_MPC_WARN(*m_writer, "{}", solve_result.warning_message);
     return tl::make_unexpected("qp solver error");
   }
   if (!solve_result.warning_message.empty()) {
-    RCLCPP_WARN_THROTTLE(m_logger, *m_clock, 1000, "%s", solve_result.warning_message.c_str());
+    AW_MPC_WARN_THROTTLE(*m_writer, 1.0, "{}", solve_result.warning_message);
   }
 
-  {
-    auto t = std::chrono::duration_cast<std::chrono::milliseconds>(t_end - t_start).count();
-    RCLCPP_DEBUG(m_logger, "qp solver calculation time = %ld [ms]", t);
-  }
+  m_qp_solve_time_ms = static_cast<double>(
+    std::chrono::duration_cast<std::chrono::milliseconds>(t_end - t_start).count());
 
   if (Uex.array().isNaN().any()) {
     return tl::make_unexpected("model Uex including NaN");
