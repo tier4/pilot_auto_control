@@ -403,8 +403,8 @@ TEST_F(MPCTest, DynamicCalculate)
   auto mpc = std::make_unique<MPC>();
   initializeMPC(*mpc);
 
-  std::shared_ptr<VehicleModelInterface> vehicle_model_ptr =
-    std::make_shared<DynamicsBicycleModel>(wheelbase, mass_fl, mass_fr, mass_rl, mass_rr, cf, cr);
+  std::shared_ptr<VehicleModelInterface> vehicle_model_ptr = std::make_shared<DynamicsBicycleModel>(
+    wheelbase, mass_fl, mass_fr, mass_rl, mass_rr, cf, cr, no_log);
   mpc->setVehicleModel(vehicle_model_ptr);
   ASSERT_TRUE(mpc->hasVehicleModel());
 
@@ -483,9 +483,7 @@ TEST_F(MPCTest, MultiSolveWithBuffer)
 
 TEST_F(MPCTest, PassthroughPredictionStartsAtEgoAndIncludesRateAndActuatorDelay)
 {
-  auto clock = std::make_shared<rclcpp::Clock>(RCL_ROS_TIME);
   auto mpc = std::make_unique<MPC>();
-  mpc->setClock(clock);
   mpc->setVehicleModel(std::make_shared<KinematicsBicycleModel>(wheelbase, steer_limit, steer_tau));
   initializeMPC(*mpc);
   mpc->m_use_temporal_trajectory = true;
@@ -511,9 +509,10 @@ TEST_F(MPCTest, PassthroughPredictionStartsAtEgoAndIncludesRateAndActuatorDelay)
   filtering_param.extend_trajectory_for_end_yaw_control = false;
   mpc->setReferenceTrajectory(reference, filtering_param, odom);
 
-  const auto received_at = clock->now();
+  // The trajectory arrives in this very control cycle.
+  const rclcpp::Time received_at(1, 0, RCL_ROS_TIME);
   const auto mpc_result = mpc->calculateTrajectorySteeringPassthrough(
-    neutral_steer, odom, std::optional<rclcpp::Time>{received_at}, odom.header.stamp);
+    neutral_steer, odom, std::optional<rclcpp::Time>{received_at}, received_at);
   ASSERT_TRUE(mpc_result.result);
   const auto & ctrl_cmd = mpc_result.ctrl_cmd;
   const auto & predicted = mpc_result.predicted_trajectory;

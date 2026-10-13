@@ -42,7 +42,9 @@ namespace autoware::motion::control::mpc_lateral_controller
 MpcLateralController::MpcLateralController(
   autoware::agnocast_wrapper::Node & node,
   std::shared_ptr<autoware::agnocast_wrapper::diagnostic_updater::Updater> diag_updater)
-: clock_(node.get_clock()), logger_(node.get_logger().get_child("lateral_controller"))
+: clock_(node.get_clock()),
+  logger_(node.get_logger().get_child("lateral_controller")),
+  writer_(logger_, clock_)
 {
   const auto dp_int = [&](const std::string & s) { return node.declare_parameter<int>(s); };
   const auto dp_bool = [&](const std::string & s) { return node.declare_parameter<bool>(s); };
@@ -196,8 +198,7 @@ MpcLateralController::MpcLateralController(
 
   m_mpc->initializeSteeringPredictor();
 
-  m_mpc->setLogger(logger_);
-  m_mpc->setClock(clock_);
+  m_mpc->setLogWriter(writer_);
 
   setupDiag();
 }
@@ -233,12 +234,12 @@ std::shared_ptr<VehicleModelInterface> MpcLateralController::createVehicleModel(
     const double cr = node.declare_parameter<double>("vehicle.cr");
 
     // vehicle_model_ptr is only assigned in ctor, so parameter value have to be passed at init time
-    vehicle_model_ptr =
-      std::make_shared<DynamicsBicycleModel>(wheelbase, mass_fl, mass_fr, mass_rl, mass_rr, cf, cr);
+    vehicle_model_ptr = std::make_shared<DynamicsBicycleModel>(
+      wheelbase, mass_fl, mass_fr, mass_rl, mass_rr, cf, cr, writer_);
     return vehicle_model_ptr;
   }
 
-  RCLCPP_ERROR(logger_, "vehicle_model_type is undefined");
+  AW_MPC_ERROR(writer_, "vehicle_model_type is undefined");
   return vehicle_model_ptr;
 }
 
@@ -259,7 +260,7 @@ std::shared_ptr<QPSolverInterface> MpcLateralController::createQPSolverInterface
     return qpsolver_ptr;
   }
 
-  RCLCPP_ERROR(logger_, "qp_solver_type is undefined");
+  AW_MPC_ERROR(writer_, "qp_solver_type is undefined");
   return qpsolver_ptr;
 }
 
@@ -334,7 +335,7 @@ trajectory_follower::LateralOutput MpcLateralController::run(
   if (
     (m_mpc_solved_status.result == true && mpc_solved_status.result == false) ||
     (!mpc_solved_status.result && mpc_solved_status.reason != m_mpc_solved_status.reason)) {
-    RCLCPP_ERROR(logger_, "MPC failed due to %s", mpc_solved_status.reason.c_str());
+    AW_MPC_ERROR(writer_, "MPC failed due to {}", mpc_solved_status.reason);
   }
   m_mpc_solved_status = mpc_solved_status;  // for diagnostic updater
 
@@ -374,7 +375,7 @@ trajectory_follower::LateralOutput MpcLateralController::run(
 
   if (isStoppedState()) {
     // Reset input buffer
-    debug_throttle("Stopped state detected, use previous control command");
+    AW_MPC_DEBUG_THROTTLE(writer_, 5.0, "Stopped state detected, use previous control command");
     mpc_solved_status.predicted_trajectory.points.clear();
     publishPredictedTraj(mpc_solved_status.predicted_trajectory);
     for (auto & value : m_mpc->m_input_buffer) {
@@ -386,7 +387,7 @@ trajectory_follower::LateralOutput MpcLateralController::run(
   }
 
   if (!mpc_solved_status.result) {
-    debug_throttle("MPC is not solved, use stop control command");
+    AW_MPC_DEBUG_THROTTLE(writer_, 5.0, "MPC is not solved, use stop control command");
     mpc_solved_status.predicted_trajectory.points.clear();
     ctrl_cmd = getStopControlCommand();
   }
@@ -408,7 +409,7 @@ bool MpcLateralController::isSteerConverged(const Lateral & cmd) const
   // wait for a while to propagate the trajectory shape to the output command when the trajectory
   // shape is changed.
   if (!m_has_received_first_trajectory || isTrajectoryShapeChanged()) {
-    RCLCPP_DEBUG(logger_, "trajectory shaped is changed");
+    AW_MPC_DEBUG(writer_, "trajectory shaped is changed");
     return false;
   }
 
@@ -426,15 +427,15 @@ bool MpcLateralController::isReady(const trajectory_follower::InputData & input_
   m_current_steering = input_data.current_steering;
 
   if (!m_mpc->hasVehicleModel()) {
-    info_throttle("MPC does not have a vehicle model");
+    AW_MPC_INFO_THROTTLE(writer_, 5.0, "MPC does not have a vehicle model");
     return false;
   }
   if (!m_mpc->hasQPSolver()) {
-    info_throttle("MPC does not have a QP solver");
+    AW_MPC_INFO_THROTTLE(writer_, 5.0, "MPC does not have a QP solver");
     return false;
   }
   if (m_mpc->m_reference_trajectory.empty()) {
-    info_throttle("trajectory size is zero.");
+    AW_MPC_INFO_THROTTLE(writer_, 5.0, "trajectory size is zero.");
     return false;
   }
 
@@ -447,12 +448,12 @@ void MpcLateralController::setTrajectory(
   m_current_trajectory = msg;
 
   if (msg.points.size() < 3) {
-    RCLCPP_DEBUG_THROTTLE(logger_, *clock_, 5000, "received path size is < 3, not enough.");
+    AW_MPC_DEBUG_THROTTLE(writer_, 5.0, "received path size is < 3, not enough.");
     return;
   }
 
   if (!isValidTrajectory(msg)) {
-    RCLCPP_ERROR_THROTTLE(logger_, *clock_, 5000, "Trajectory is invalid!! stop computing.");
+    AW_MPC_ERROR_THROTTLE(writer_, 5.0, "Trajectory is invalid!! stop computing.");
     return;
   }
 
@@ -502,7 +503,7 @@ bool MpcLateralController::isStoppedState() const
 
   const auto latest_published_cmd = m_ctrl_cmd_prev;  // use prev_cmd as a latest published command
   if (m_keep_steer_control_until_converged && !isSteerConverged(latest_published_cmd)) {
-    debug_throttle("steering is not converged.");
+    AW_MPC_DEBUG_THROTTLE(writer_, 5.0, "steering is not converged.");
     return false;  // not stopState: keep control
   }
 
