@@ -29,21 +29,20 @@ autoware_agnocast_wrapper_setup(${MPC_LAT_CON_LIB})
 if(BUILD_TESTING)
   set(TEST_LAT_SOURCES
     test/test_mpc.cpp
+    test/test_mpc_lateral_controller.cpp
     test/test_mpc_utils.cpp
     test/test_steering_predictor.cpp
     test/test_lowpass_filter.cpp
   )
-  # test_mpc_lateral_controller.cpp builds an agnocast_wrapper::Node; the gtest main brings up
-  # no agnocast context.
+  # test_mpc_lateral_controller_node.cpp builds an agnocast_wrapper::Node; the gtest main brings
+  # up no agnocast context.
   if(NOT (DEFINED ENV{ENABLE_AGNOCAST} AND "$ENV{ENABLE_AGNOCAST}" STREQUAL "1"))
-    list(APPEND TEST_LAT_SOURCES test/test_mpc_lateral_controller.cpp)
+    list(APPEND TEST_LAT_SOURCES test/test_mpc_lateral_controller_node.cpp)
   endif()
   set(TEST_LATERAL_CONTROLLER_EXE test_lateral_controller)
-  # Each test in test_mpc_lateral_controller.cpp builds a node and declares the parameters
-  # of the controller on it, which a coverage build makes about ten times slower. The whole
-  # executable then runs for around ninety seconds and passes the sixty second default.
-  # Extracting the logic out of the node removes the node from these tests and with it the
-  # reason for this timeout.
+  # Several tests in test_mpc_lateral_controller.cpp run the controller for up to 69 cycles.
+  # A coverage build makes one cycle about 27 times slower, from 6 ms to 160 ms, so the whole
+  # executable runs for around 75 seconds and passes the sixty second default.
   ament_add_ros_isolated_gtest(${TEST_LATERAL_CONTROLLER_EXE} ${TEST_LAT_SOURCES} TIMEOUT 300)
   target_link_libraries(${TEST_LATERAL_CONTROLLER_EXE} ${MPC_LAT_CON_LIB})
   ament_target_dependencies(${TEST_LATERAL_CONTROLLER_EXE} ament_index_cpp)
