@@ -35,6 +35,16 @@ rclcpp_components_register_node(${PROJECT_NAME}_lateral_controller
   EXECUTABLE ${PROJECT_NAME}_lateral_controller_exe
 )
 
+# The tests build an agnocast_wrapper::Node; the gtest main brings up no agnocast context.
+if(BUILD_TESTING AND NOT "$ENV{ENABLE_AGNOCAST}" STREQUAL "1")
+  set(TEST_LATERAL_CONTROLLER_EXE test_pure_pursuit_lateral_controller)
+  ament_add_ros_isolated_gtest(${TEST_LATERAL_CONTROLLER_EXE}
+    test/test_pure_pursuit_lateral_controller.cpp
+  )
+  target_link_libraries(${TEST_LATERAL_CONTROLLER_EXE} ${PROJECT_NAME}_lateral_controller)
+  ament_target_dependencies(${TEST_LATERAL_CONTROLLER_EXE} ament_index_cpp)
+endif()
+
 ament_auto_package(INSTALL_TO_SHARE
   launch
   config
