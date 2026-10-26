@@ -34,14 +34,11 @@
 #include "autoware/pure_pursuit/ros_log_writer.hpp"
 #include "autoware/trajectory_follower_base/lateral_controller_base.hpp"
 #include "rclcpp/rclcpp.hpp"
-#include "tf2_ros/buffer.h"
-#include "tf2_ros/transform_listener.h"
 
 #include <autoware/agnocast_wrapper/node.hpp>
 
 #include "autoware_internal_debug_msgs/msg/float32_multi_array_stamped.hpp"
 #include "autoware_planning_msgs/msg/trajectory.hpp"
-#include "nav_msgs/msg/odometry.hpp"
 
 #include <memory>
 
@@ -65,19 +62,10 @@ private:
   RosLogWriter writer_;
 
   // Debug Publisher
-  AUTOWARE_PUBLISHER_PTR(visualization_msgs::msg::MarkerArray) pub_debug_marker_;
   AUTOWARE_PUBLISHER_PTR(autoware_internal_debug_msgs::msg::Float32MultiArrayStamped)
   pub_debug_values_;
   // Predicted Trajectory publish
   AUTOWARE_PUBLISHER_PTR(autoware_planning_msgs::msg::Trajectory) pub_predicted_trajectory_;
-
-  void onTrajectory(const autoware_planning_msgs::msg::Trajectory::ConstSharedPtr msg);
-
-  void onCurrentOdometry(const nav_msgs::msg::Odometry::ConstSharedPtr msg);
-
-  // TF
-  tf2_ros::Buffer tf_buffer_;
-  tf2_ros::TransformListener tf_listener_;
 
   std::unique_ptr<PurePursuitLateralController> controller_;
 
