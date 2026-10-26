@@ -17,7 +17,7 @@
 
 #include "autoware/trajectory_follower_base/control_horizon.hpp"
 #include "autoware/trajectory_follower_base/lateral_controller_base.hpp"
-#include "autoware/trajectory_follower_base/longitudinal_controller_base.hpp"
+#include "autoware/trajectory_follower_base/longitudinal_controller_interface.hpp"
 #include "autoware/trajectory_follower_node/visibility_control.hpp"
 #include "autoware_utils/system/stop_watch.hpp"
 #include "autoware_vehicle_info_utils/vehicle_info_utils.hpp"
@@ -91,7 +91,9 @@ private:
   std::shared_ptr<autoware::agnocast_wrapper::diagnostic_updater::Updater>
     diag_updater_;  // Diagnostic updater for publishing diagnostic data.
 
-  std::shared_ptr<trajectory_follower::LongitudinalControllerBase> longitudinal_controller_;
+  // output of the lateral controller in the previous cycle, passed to the longitudinal controller
+  trajectory_follower::LateralSyncData previous_lateral_sync_data_;
+  std::shared_ptr<trajectory_follower::LongitudinalControllerInterface> longitudinal_controller_;
   std::shared_ptr<trajectory_follower::LateralControllerBase> lateral_controller_;
 
   // Subscribers
