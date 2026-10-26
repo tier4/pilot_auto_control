@@ -16,14 +16,12 @@ include_directories(
 ament_auto_add_library(${PROJECT_NAME}_core SHARED
   src/${PROJECT_NAME}_core/planning_utils.cpp
   src/${PROJECT_NAME}_core/${PROJECT_NAME}.cpp
-  src/${PROJECT_NAME}_core/interpolate.cpp
 )
 
 # autoware_pure_pursuit
 ament_auto_add_library(${PROJECT_NAME}_lateral_controller SHARED
   src/${PROJECT_NAME}/${PROJECT_NAME}_lateral_controller.cpp
   src/${PROJECT_NAME}/${PROJECT_NAME}_lateral_controller_node.cpp
-  src/${PROJECT_NAME}/${PROJECT_NAME}_viz.cpp
   src/${PROJECT_NAME}/ros_log_writer.cpp
 )
 
@@ -32,11 +30,6 @@ target_link_libraries(${PROJECT_NAME}_lateral_controller
 )
 
 autoware_agnocast_wrapper_setup(${PROJECT_NAME}_lateral_controller)
-
-rclcpp_components_register_node(${PROJECT_NAME}_lateral_controller
-  PLUGIN "autoware::pure_pursuit::PurePursuitLateralControllerNode"
-  EXECUTABLE ${PROJECT_NAME}_lateral_controller_exe
-)
 
 # The tests build an agnocast_wrapper::Node; the gtest main brings up no agnocast context.
 if(BUILD_TESTING AND NOT "$ENV{ENABLE_AGNOCAST}" STREQUAL "1")
@@ -49,6 +42,5 @@ if(BUILD_TESTING AND NOT "$ENV{ENABLE_AGNOCAST}" STREQUAL "1")
 endif()
 
 ament_auto_package(INSTALL_TO_SHARE
-  launch
   config
 )
