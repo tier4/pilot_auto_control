@@ -38,6 +38,7 @@
 #include <autoware/agnocast_wrapper/node.hpp>
 
 #include "autoware_internal_debug_msgs/msg/float32_multi_array_stamped.hpp"
+#include "autoware_internal_debug_msgs/msg/float64_stamped.hpp"
 #include "autoware_planning_msgs/msg/trajectory.hpp"
 
 #include <memory>
@@ -67,6 +68,7 @@ private:
   pub_debug_values_;
   // Predicted Trajectory publish
   AUTOWARE_PUBLISHER_PTR(autoware_planning_msgs::msg::Trajectory) pub_predicted_trajectory_;
+  AUTOWARE_PUBLISHER_PTR(autoware_internal_debug_msgs::msg::Float64Stamped) pub_processing_time_ms_;
 
   std::unique_ptr<PurePursuitLateralController> controller_;
 
