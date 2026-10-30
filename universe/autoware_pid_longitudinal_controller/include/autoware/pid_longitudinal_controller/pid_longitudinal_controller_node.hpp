@@ -25,6 +25,7 @@
 #include <tl_expected/expected.hpp>
 
 #include "autoware_internal_debug_msgs/msg/float32_multi_array_stamped.hpp"
+#include "autoware_internal_debug_msgs/msg/float64_stamped.hpp"
 #include "visualization_msgs/msg/marker_array.hpp"
 
 #include <memory>
@@ -57,6 +58,8 @@ private:
   AUTOWARE_PUBLISHER_PTR(autoware_internal_debug_msgs::msg::Float32MultiArrayStamped) m_pub_slope;
   AUTOWARE_PUBLISHER_PTR(autoware_internal_debug_msgs::msg::Float32MultiArrayStamped) m_pub_debug;
   AUTOWARE_PUBLISHER_PTR(MarkerArray) m_pub_virtual_wall_marker;
+  AUTOWARE_PUBLISHER_PTR(autoware_internal_debug_msgs::msg::Float64Stamped)
+  m_pub_processing_time_ms;
 
   rclcpp::node_interfaces::OnSetParametersCallbackHandle::SharedPtr m_set_param_res;
   rcl_interfaces::msg::SetParametersResult paramCallback(

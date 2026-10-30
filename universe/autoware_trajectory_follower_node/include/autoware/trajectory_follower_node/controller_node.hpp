@@ -19,14 +19,8 @@
 #include "autoware/trajectory_follower_base/lateral_controller_interface.hpp"
 #include "autoware/trajectory_follower_base/longitudinal_controller_interface.hpp"
 #include "autoware/trajectory_follower_node/visibility_control.hpp"
-#include "autoware_utils/system/stop_watch.hpp"
-#include "autoware_vehicle_info_utils/vehicle_info_utils.hpp"
 #include "rclcpp/rclcpp.hpp"
-#include "tf2_ros/buffer.h"
-#include "tf2_ros/transform_listener.h"
 
-#include <Eigen/Core>
-#include <Eigen/Geometry>
 #include <autoware/agnocast_wrapper/diagnostic_updater.hpp>
 #include <autoware/agnocast_wrapper/node.hpp>
 #include <autoware/agnocast_wrapper/polling_subscriber.hpp>
@@ -34,29 +28,21 @@
 #include <autoware_utils_debug/published_time_publisher.hpp>
 #include <autoware_utils_logging/logger_level_configure.hpp>
 #include <diagnostic_updater/diagnostic_updater.hpp>
-#include <tf2/utils.hpp>
 
 #include "autoware_control_msgs/msg/control.hpp"
 #include "autoware_control_msgs/msg/control_horizon.hpp"
 #include "autoware_control_msgs/msg/longitudinal.hpp"
 #include "autoware_planning_msgs/msg/trajectory.hpp"
-#include "geometry_msgs/msg/accel_stamped.hpp"
 #include "geometry_msgs/msg/accel_with_covariance_stamped.hpp"
-#include "geometry_msgs/msg/pose_stamped.hpp"
 #include "nav_msgs/msg/odometry.hpp"
-#include "tf2_msgs/msg/tf_message.hpp"
 #include "visualization_msgs/msg/marker_array.hpp"
-#include <autoware_control_msgs/msg/detail/control_horizon__struct.hpp>
 #include <autoware_internal_debug_msgs/msg/float32_stamped.hpp>
-#include <autoware_internal_debug_msgs/msg/float64_stamped.hpp>
 
 #include <boost/optional.hpp>
 
 #include <memory>
 #include <optional>
 #include <string>
-#include <utility>
-#include <vector>
 
 namespace autoware::motion::control
 {
@@ -69,8 +55,6 @@ namespace trajectory_follower_node
 
 using autoware_adapi_v1_msgs::msg::OperationModeState;
 using autoware_control_msgs::msg::ControlHorizon;
-using autoware_internal_debug_msgs::msg::Float64Stamped;
-using autoware_utils::StopWatch;
 
 namespace trajectory_follower = ::autoware::motion::control::trajectory_follower;
 namespace agnocast_polling = autoware::agnocast_wrapper::polling;
@@ -129,8 +113,6 @@ private:
 
   // Publishers
   AUTOWARE_PUBLISHER_PTR(autoware_control_msgs::msg::Control) control_cmd_pub_;
-  AUTOWARE_PUBLISHER_PTR(Float64Stamped) pub_processing_time_lat_ms_;
-  AUTOWARE_PUBLISHER_PTR(Float64Stamped) pub_processing_time_lon_ms_;
   AUTOWARE_PUBLISHER_PTR(visualization_msgs::msg::MarkerArray) debug_marker_pub_;
   AUTOWARE_PUBLISHER_PTR(autoware_control_msgs::msg::ControlHorizon) control_cmd_horizon_pub_;
 
@@ -191,9 +173,6 @@ private:
   std::unique_ptr<
     autoware_utils_debug::BasicPublishedTimePublisher<autoware::agnocast_wrapper::Node>>
     published_time_publisher_;
-
-  void publishProcessingTime(const double t_ms, const AUTOWARE_PUBLISHER_PTR(Float64Stamped) & pub);
-  StopWatch<std::chrono::milliseconds> stop_watch_;
 
   static constexpr double logger_throttle_interval = 5000;
 };

@@ -26,6 +26,7 @@
 
 #include "autoware_internal_debug_msgs/msg/float32_multi_array_stamped.hpp"
 #include "autoware_internal_debug_msgs/msg/float32_stamped.hpp"
+#include "autoware_internal_debug_msgs/msg/float64_stamped.hpp"
 #include "autoware_planning_msgs/msg/trajectory.hpp"
 #include "geometry_msgs/msg/pose_stamped.hpp"
 
@@ -38,6 +39,7 @@ namespace autoware::motion::control::mpc_lateral_controller
 {
 using autoware_internal_debug_msgs::msg::Float32MultiArrayStamped;
 using autoware_internal_debug_msgs::msg::Float32Stamped;
+using autoware_internal_debug_msgs::msg::Float64Stamped;
 using autoware_planning_msgs::msg::Trajectory;
 using geometry_msgs::msg::PoseStamped;
 
@@ -86,6 +88,7 @@ private:
   AUTOWARE_PUBLISHER_PTR(Float32MultiArrayStamped) m_pub_nearest_info;
   AUTOWARE_PUBLISHER_PTR(Float32MultiArrayStamped) m_pub_debug_values;
   AUTOWARE_PUBLISHER_PTR(Float32Stamped) m_pub_steer_offset;
+  AUTOWARE_PUBLISHER_PTR(Float64Stamped) m_pub_processing_time_ms;
 };
 }  // namespace autoware::motion::control::mpc_lateral_controller
 
