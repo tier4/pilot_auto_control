@@ -846,6 +846,30 @@ TEST(MpcLateralControllerTest, StopStateHoldsTheCommandWhenTheMeasuredAngleIsWit
   EXPECT_FLOAT_EQ(output.control_cmd.steering_tire_angle, settled);
 }
 
+/// The controller hands over the prediction of the MPC with the command, and the node publishes
+/// it. In the stopped state it does not use the MPC, so it hands over a predicted trajectory
+/// without points instead of the prediction of the cycle.
+TEST(MpcLateralControllerTest, StopStateHandsOverAPredictedTrajectoryWithoutPoints)
+{
+  MpcLateralController controller(make_default_config(), no_log);
+  auto clock = CycleClock().first_at(0.0).every(ctrl_period);
+  settle_on_curve(controller, clock, 5);
+  const auto driving = Input().following(left_curve_path()).planned_at(1.0).driving_at(1.0);
+  const auto driving_output = controller.runDetailed(driving, at(clock.next_cycle())).output;
+  const auto commanded = driving_output.control_cmd.steering_tire_angle;
+  const auto stopped =
+    Input().following(left_curve_path()).planned_at(0.0).driving_at(0.0).steering_at(commanded);
+
+  const auto stopped_output = controller.runDetailed(stopped, at(clock.next_cycle())).output;
+
+  ASSERT_TRUE(driving_output.predicted_trajectory.has_value());
+  EXPECT_FALSE(driving_output.predicted_trajectory->points.empty());
+  // The command is held, so the controller is in the stopped state.
+  EXPECT_FLOAT_EQ(stopped_output.control_cmd.steering_tire_angle, commanded);
+  ASSERT_TRUE(stopped_output.predicted_trajectory.has_value());
+  EXPECT_TRUE(stopped_output.predicted_trajectory->points.empty());
+}
+
 TEST(MpcLateralControllerTest, StopStateIsNotEnteredWhenTheMeasuredAngleIsOutsideTheThreshold)
 {
   MpcLateralController controller(make_default_config(), no_log);

@@ -80,7 +80,6 @@ private:
   std::shared_ptr<autoware::agnocast_wrapper::diagnostic_updater::Updater> diag_updater_;
   rclcpp::node_interfaces::OnSetParametersCallbackHandle::SharedPtr m_set_param_res;
 
-  AUTOWARE_PUBLISHER_PTR(Trajectory) m_pub_predicted_traj;
   AUTOWARE_PUBLISHER_PTR(Trajectory) m_pub_predicted_traj_frenet;
   AUTOWARE_PUBLISHER_PTR(Trajectory) m_pub_resampled_reference_traj;
   AUTOWARE_PUBLISHER_PTR(PoseStamped) m_pub_nearest_pose;
