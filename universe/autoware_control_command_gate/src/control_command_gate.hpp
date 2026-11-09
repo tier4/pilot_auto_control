@@ -22,7 +22,7 @@
 
 #include <autoware/agnocast_wrapper/diagnostic_updater.hpp>
 #include <autoware/agnocast_wrapper/node.hpp>
-#include <autoware_command_mode_types/sources.hpp>
+#include <diagnostic_updater/diagnostic_updater.hpp>
 #include <rclcpp/rclcpp.hpp>
 
 #include <tier4_system_msgs/msg/command_filter_status.hpp>
@@ -43,8 +43,6 @@ public:
   explicit ControlCmdGate(const rclcpp::NodeOptions & options);
 
 private:
-  static constexpr uint16_t unknown = autoware::command_mode_types::sources::unknown;
-  static constexpr uint16_t builtin = autoware::command_mode_types::sources::builtin;
   using CommandSourceStatus = tier4_system_msgs::msg::CommandSourceStatus;
   using CommandFilterStatus = tier4_system_msgs::msg::CommandFilterStatus;
   using ChangeCommandSource = tier4_system_msgs::srv::ChangeCommandSource;
