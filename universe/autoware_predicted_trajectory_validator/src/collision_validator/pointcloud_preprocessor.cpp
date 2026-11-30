@@ -151,14 +151,15 @@ std::vector<Voxel> voxelize(
   std::unordered_map<uint64_t, size_t> index_of_key;
   index_of_key.reserve(cropped_pointcloud.size());
   std::vector<Accumulator> accumulators;
-  for (const auto & [p, class_id] : cropped_pointcloud) {
+  for (const auto & classified_point : cropped_pointcloud) {
+    const auto & p = classified_point.point;
     const uint64_t key = grid_key(p.x()) | (grid_key(p.y()) << kAxisBits) |
                          (grid_key(p.z()) << (2 * kAxisBits)) |
-                         (static_cast<uint64_t>(class_id) << (3 * kAxisBits));
+                         (static_cast<uint64_t>(classified_point.class_id) << (3 * kAxisBits));
     const auto [it, inserted] = index_of_key.try_emplace(key, accumulators.size());
     if (inserted) {
       accumulators.emplace_back();
-      accumulators.back().class_id = class_id;
+      accumulators.back().class_id = classified_point.class_id;
     }
     auto & accumulator = accumulators[it->second];
     accumulator.sum_x += p.x();
