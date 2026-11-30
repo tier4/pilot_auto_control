@@ -593,17 +593,17 @@ inline PointCloudPipeline make_pipeline(
   return PointCloudPipeline(rclcpp::get_logger("test_pointcloud_pipeline"), params);
 }
 
-// Odometries at the map origin stamped at each of stamps_sec.
-inline std::vector<std::shared_ptr<const nav_msgs::msg::Odometry>> odometries_at(
+// Odometry messages at the map origin stamped at each of stamps_sec.
+inline std::vector<std::shared_ptr<const nav_msgs::msg::Odometry>> make_odometry_msgs(
   const std::vector<double> & stamps_sec)
 {
-  std::vector<std::shared_ptr<const nav_msgs::msg::Odometry>> odometries;
+  std::vector<std::shared_ptr<const nav_msgs::msg::Odometry>> odometry_msgs;
   for (const auto stamp_sec : stamps_sec) {
-    odometries.push_back(
+    odometry_msgs.push_back(
       std::make_shared<const nav_msgs::msg::Odometry>(
         make_odom(at(stamp_sec), make_pose(0.0, 0.0, 0.0))));
   }
-  return odometries;
+  return odometry_msgs;
 }
 
 inline size_t count_points(const std::vector<HazardSource> & sources)

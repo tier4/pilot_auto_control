@@ -51,15 +51,15 @@ public:
   void update_parameters(const ::predicted_trajectory_validator::Params & params);
 
   /**
-   * @brief Add the odometries to the history and process the pointcloud with the odometry closest
-   * to its stamp. The latest clusters are replaced only when the frame is processed.
+   * @brief Add the odometry messages to the history and process the pointcloud with the odometry
+   * closest to its stamp. The latest clusters are replaced only when the frame is processed.
    * @param pointcloud pointcloud in base_link
-   * @param odometries odometries received since the last call
+   * @param odometry_msgs odometry messages received since the last call
    * @param vehicle_info height range and footprint of the ego vehicle
    */
   void process(
     const sensor_msgs::msg::PointCloud2 & pointcloud,
-    const std::vector<std::shared_ptr<const nav_msgs::msg::Odometry>> & odometries,
+    const std::vector<std::shared_ptr<const nav_msgs::msg::Odometry>> & odometry_msgs,
     const vehicle_info_utils::VehicleInfo & vehicle_info);
 
   /**
@@ -69,7 +69,7 @@ public:
 
 private:
   void update_history(
-    const std::vector<std::shared_ptr<const nav_msgs::msg::Odometry>> & odometries);
+    const std::vector<std::shared_ptr<const nav_msgs::msg::Odometry>> & odometry_msgs);
 
   static constexpr size_t kOdometryHistorySize = 10;
 
