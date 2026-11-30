@@ -129,7 +129,8 @@ predicted_trajectory_validator:
         type: string_array
         description: Object classification labels that raise a collision warning.
         validation:
-          subset_of<>: [[unknown, car, truck, bus, trailer, motorcycle, bicycle, pedestrian]]
+          subset_of<>:
+            [[unknown, car, truck, bus, trailer, motorcycle, bicycle, pedestrian, animal, hazard]]
       max_evaluations:
         type: int
         description: Maximum number of objects evaluated per cycle (closest first).
