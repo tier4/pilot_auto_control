@@ -82,9 +82,9 @@ void PointCloudPipeline::update_parameters(const ::predicted_trajectory_validato
 }
 
 void PointCloudPipeline::update_history(
-  const std::vector<std::shared_ptr<const nav_msgs::msg::Odometry>> & odometries)
+  const std::vector<std::shared_ptr<const nav_msgs::msg::Odometry>> & odometry_msgs)
 {
-  for (const auto & odom : odometries) {
+  for (const auto & odom : odometry_msgs) {
     odometry_history_.push_back(*odom);
     while (odometry_history_.size() > kOdometryHistorySize) {
       odometry_history_.pop_front();
@@ -94,10 +94,10 @@ void PointCloudPipeline::update_history(
 
 void PointCloudPipeline::process(
   const sensor_msgs::msg::PointCloud2 & pointcloud,
-  const std::vector<std::shared_ptr<const nav_msgs::msg::Odometry>> & odometries,
+  const std::vector<std::shared_ptr<const nav_msgs::msg::Odometry>> & odometry_msgs,
   const vehicle_info_utils::VehicleInfo & vehicle_info)
 {
-  update_history(odometries);
+  update_history(odometry_msgs);
   const auto odom =
     select_odometry_at(odometry_history_, rclcpp::Time(pointcloud.header.stamp), max_stamp_gap_s_);
   if (!odom) {

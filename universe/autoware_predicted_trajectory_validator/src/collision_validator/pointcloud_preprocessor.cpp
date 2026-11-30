@@ -143,7 +143,7 @@ std::vector<Voxel> subsample(std::vector<Voxel> voxels, const size_t max_voxels)
   return subsampled;
 }
 
-std::vector<pcl::PointIndices> cluster(
+std::vector<pcl::PointIndices> cluster_voxels(
   const std::vector<Voxel> & voxels, const double cluster_tolerance)
 {
   pcl::PointCloud<pcl::PointXYZ>::Ptr voxel_pointcloud(new pcl::PointCloud<pcl::PointXYZ>);
@@ -281,7 +281,8 @@ std::optional<PointCloudClusters> PointCloudPreprocessor::process_frame(
   std::vector<PointCluster> clusters;
   if (!voxels.empty()) {
     clusters = to_map_clusters(
-      voxels, cluster(voxels, param_.cluster_tolerance), odom.pose.pose, param_.min_cluster_size);
+      voxels, cluster_voxels(voxels, param_.cluster_tolerance), odom.pose.pose,
+      param_.min_cluster_size);
   }
   time_keeper_->end_track("clustering");
 
