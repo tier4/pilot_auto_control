@@ -278,4 +278,86 @@ TEST_F(UncrossableBoundDepartureValidatorTest, WarningIsRaisedWhileTheMrmCheckIs
   ASSERT_TRUE(sources.departure.has_value());
   EXPECT_FALSE(sources.departure->empty());
 }
+
+TEST_F(UncrossableBoundDepartureValidatorTest, LowBoundaryUsesTheFootprintOffset)
+{
+  // The left edge of the test vehicle is 3.32 m left of its center (half of the 1.64 m tread plus
+  // the 2.5 m left overhang). On a straight trajectory at y = -1.0, the original left edge is at
+  // y = 2.32 and crosses the border at y = 2.0. A left offset of -0.5 m moves it to y = 1.82.
+  const auto map = make_road_border_map();
+  const auto trajectory = make_trajectory(0.0, -1.0, 10.0, 0.0);
+  const auto is_valid_after_on_time_buffer =
+    [&](const ::predicted_trajectory_validator::Params & params) {
+      UncrossableBoundDepartureValidator validator(node_->get_logger(), params);
+      geometry_msgs::msg::AccelWithCovarianceStamped acceleration;
+      visualization_msgs::msg::MarkerArray markers;
+      ValidationResult res;
+      HazardWarningSources sources;
+      for (double time_s = 0.1; time_s <= 0.6; time_s += 0.1) {
+        res = ValidationResult{};
+        validator.validate(
+          res, trajectory, make_odometry(trajectory, 10.0, time_s), acceleration, map,
+          vehicle_info_, markers, sources);
+      }
+      return res.is_valid;
+    };
+
+  // The border is at the ego z, so its height of 0.0 m is lower than the 0.05 m threshold.
+  auto low_boundary_params = params_;
+  auto & low_boundary = low_boundary_params.uncrossable_bound_departure_validator.low_boundary;
+  low_boundary.height_threshold_m = 0.05;
+  low_boundary.footprint_offset.left_m = -0.5;
+
+  EXPECT_FALSE(is_valid_after_on_time_buffer(params_));
+  EXPECT_TRUE(is_valid_after_on_time_buffer(low_boundary_params));
+}
+
+TEST_F(UncrossableBoundDepartureValidatorTest, InvalidFootprintOffsetMarksTrajectoryInvalid)
+{
+  // Offsets of -2.5 m on the left and -2.0 m on the right make the 4.268 m wide footprint
+  // -0.232 m wide. The trajectory runs parallel to the border, so it is valid with the defaults.
+  auto params = params_;
+  params.uncrossable_bound_departure_validator.low_boundary.footprint_offset.left_m = -2.5;
+  params.uncrossable_bound_departure_validator.low_boundary.footprint_offset.right_m = -2.0;
+  UncrossableBoundDepartureValidator validator(node_->get_logger(), params);
+  const auto trajectory = make_trajectory(0.0, -2.5, 10.0, 0.0);
+  geometry_msgs::msg::AccelWithCovarianceStamped acceleration;
+  visualization_msgs::msg::MarkerArray markers;
+  ValidationResult res;
+  res.is_valid = true;
+  HazardWarningSources hazard_sources;
+
+  EXPECT_NO_THROW(validator.validate(
+    res, trajectory, make_odometry(trajectory, 10.0, 0.0), acceleration, make_road_border_map(),
+    vehicle_info_, markers, hazard_sources));
+  EXPECT_FALSE(res.is_valid);
+}
+
+TEST_F(UncrossableBoundDepartureValidatorTest, InvalidFootprintOffsetUpdateMarksTrajectoryInvalid)
+{
+  // The first run uses the defaults, so the checker exists before the invalid update.
+  UncrossableBoundDepartureValidator validator(node_->get_logger(), params_);
+  const auto map = make_road_border_map();
+  const auto trajectory = make_trajectory(0.0, -2.5, 10.0, 0.0);
+  geometry_msgs::msg::AccelWithCovarianceStamped acceleration;
+  visualization_msgs::msg::MarkerArray markers;
+  ValidationResult res;
+  HazardWarningSources hazard_sources;
+  validator.validate(
+    res, trajectory, make_odometry(trajectory, 10.0, 0.0), acceleration, map, vehicle_info_,
+    markers, hazard_sources);
+  ASSERT_TRUE(res.is_valid);
+
+  auto invalid_params = params_;
+  invalid_params.uncrossable_bound_departure_validator.low_boundary.footprint_offset.left_m = -2.5;
+  invalid_params.uncrossable_bound_departure_validator.low_boundary.footprint_offset.right_m = -2.0;
+
+  EXPECT_NO_THROW(validator.update_parameters(invalid_params));
+  res = ValidationResult{};
+  res.is_valid = true;
+  EXPECT_NO_THROW(validator.validate(
+    res, trajectory, make_odometry(trajectory, 10.0, 0.1), acceleration, map, vehicle_info_,
+    markers, hazard_sources));
+  EXPECT_FALSE(res.is_valid);
+}
 }  // namespace autoware::predicted_trajectory_validator
