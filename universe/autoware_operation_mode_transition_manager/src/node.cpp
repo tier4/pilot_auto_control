@@ -113,6 +113,7 @@ void OperationModeTransitionManager::onChangeOperationMode(
 
 void OperationModeTransitionManager::changeControlMode(ControlModeCommandType mode)
 {
+  // cppcheck-suppress unknownMacro
   const auto callback = [this](AUTOWARE_CLIENT_SHARED_FUTURE(ControlModeCommand) future) {
     if (!future.get()->success) {
       RCLCPP_WARN(get_logger(), "Autonomous mode change was rejected.");
