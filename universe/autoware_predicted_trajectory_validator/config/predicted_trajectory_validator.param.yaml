@@ -18,6 +18,13 @@
       off_time_buffer_s: 0.10
       enable_align_to_ego_pose: true
       enable_developer_marker: false
+      low_boundary:
+        height_threshold_m: 0.0 # [m] a boundary lower than this uses footprint_offset. 0.0 turns this off
+        footprint_offset: # [m] a positive value expands the footprint, a negative value shrinks it
+          front_m: 0.0
+          rear_m: 0.0
+          left_m: 0.0
+          right_m: 0.0
       enable_warning: true
       warning_lateral_th_m: 0.01
       warning_time_to_departure_cutoff_s: 4.0
