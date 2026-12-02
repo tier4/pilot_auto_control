@@ -40,6 +40,25 @@ predicted_trajectory_validator:
     enable_developer_marker:
       type: bool
       description: If true, publish developer debug markers from the boundary departure checker.
+    low_boundary:
+      height_threshold_m:
+        type: double
+        description: A boundary lower than this height uses the footprint with footprint_offset. The boundary height is the boundary z at the point closest to the trajectory point, minus the z of the trajectory point. The value 0.0 turns this off [m].
+        validation:
+          gt_eq<>: [0.0]
+      footprint_offset:
+        front_m:
+          type: double
+          description: Offset of the front edge of the footprint for low boundaries. A positive value expands the footprint and a negative value shrinks it [m].
+        rear_m:
+          type: double
+          description: Offset of the rear edge of the footprint for low boundaries. A positive value expands the footprint and a negative value shrinks it [m].
+        left_m:
+          type: double
+          description: Offset of the left edge of the footprint for low boundaries. A positive value expands the footprint and a negative value shrinks it [m].
+        right_m:
+          type: double
+          description: Offset of the right edge of the footprint for low boundaries. A positive value expands the footprint and a negative value shrinks it [m].
     enable_warning:
       type: bool
       description: If true, evaluate the warning boundary departure checker and raise a departure warning from it, independently of enable.
