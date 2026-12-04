@@ -1,5 +1,5 @@
 ### Automatically generated from package.xml ###
-core/autoware_core_control/** mfc@autoware.org ryohsuke.mitsudome@tier4.jp
+core/autoware_core_control/** mfc@autoware.org ryohsuke.mitsudome@tier4.jp yutaka.kondo@tier4.jp
 core/autoware_simple_pure_pursuit/** takayuki.murooka@tier4.jp yuki.takagi@tier4.jp
 universe/autoware_autonomous_emergency_braking/** alqudah.mohammad@tier4.jp daniel.sanchez@tier4.jp mamoru.sobue@tier4.jp takamasa.horibe@tier4.jp tomoya.kimura@tier4.jp
 universe/autoware_collision_detector/** go.sakayori@tier4.jp
