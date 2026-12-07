@@ -24,11 +24,11 @@
 // the ego DRAC iterates over braking delays instead of decelerations. This copy does not follow
 // later changes of the source.
 
-#ifndef AUTOWARE__CONTROL_VALIDATOR__COLLISION_VALIDATOR__COLLISION_EVALUATOR_HPP_
-#define AUTOWARE__CONTROL_VALIDATOR__COLLISION_VALIDATOR__COLLISION_EVALUATOR_HPP_
+#ifndef AUTOWARE__PREDICTED_TRAJECTORY_VALIDATOR__COLLISION_VALIDATOR__COLLISION_EVALUATOR_HPP_
+#define AUTOWARE__PREDICTED_TRAJECTORY_VALIDATOR__COLLISION_VALIDATOR__COLLISION_EVALUATOR_HPP_
 
-#include "autoware/control_validator/collision_validator/pointcloud_preprocessor.hpp"
-#include "autoware/control_validator/collision_validator/sweep_types.hpp"
+#include "autoware/predicted_trajectory_validator/collision_validator/pointcloud_preprocessor.hpp"
+#include "autoware/predicted_trajectory_validator/collision_validator/sweep_types.hpp"
 
 #include <Eigen/Geometry>
 #include <autoware_vehicle_info_utils/vehicle_info.hpp>
@@ -49,7 +49,7 @@
 #include <utility>
 #include <vector>
 
-namespace autoware::control_validator::collision_validator
+namespace autoware::predicted_trajectory_validator::collision_validator
 {
 namespace detail
 {
@@ -127,7 +127,8 @@ struct EgoDimensions
 {
   double front_offset{0.0};
   double rear_overhang{0.0};
-  double vehicle_width{0.0};
+  double left_width{0.0};
+  double right_width{0.0};
 };
 
 FootprintTrajectory compute_footprint_trajectory(
@@ -254,13 +255,13 @@ public:
    * collision with objects (footprint sweep) and static points. Only the objects and points that
    * are near or have a brake_level of 1 or more are returned.
    * @param objects nullptr evaluates no object
-   * @param point_clusters clusters in the map frame; nullopt evaluates no point
+   * @param point_clusters clusters in the map frame; nullptr evaluates no point
    */
   std::vector<CollisionCandidate> evaluate(
     const autoware_planning_msgs::msg::Trajectory & predicted_trajectory,
     const nav_msgs::msg::Odometry & odom, const vehicle_info_utils::VehicleInfo & vehicle_info,
     const autoware_perception_msgs::msg::PredictedObjects::ConstSharedPtr & objects,
-    const std::optional<PointCloudClusters> & point_clusters) const;
+    const std::shared_ptr<const PointCloudClusters> & point_clusters) const;
 
 private:
   friend class SweepsWithBraking;
@@ -284,6 +285,6 @@ private:
 
   CollisionEvaluatorParam param_;
 };
-}  // namespace autoware::control_validator::collision_validator
+}  // namespace autoware::predicted_trajectory_validator::collision_validator
 
-#endif  // AUTOWARE__CONTROL_VALIDATOR__COLLISION_VALIDATOR__COLLISION_EVALUATOR_HPP_
+#endif  // AUTOWARE__PREDICTED_TRAJECTORY_VALIDATOR__COLLISION_VALIDATOR__COLLISION_EVALUATOR_HPP_
