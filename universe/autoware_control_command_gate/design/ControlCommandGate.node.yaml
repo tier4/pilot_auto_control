@@ -146,10 +146,9 @@ servers:
   - name: filter/change
     message_type: tier4_system_msgs/srv/ChangeCommandFilter
     remap_target: ~/filter/change
-  - name: source/select
-    message_type: tier4_system_msgs/srv/SelectCommandSource
-    remap_target: ~/source/select
-  # legacy interfaces: node-side names are fixed
+  - name: set_external_emergency
+    message_type: tier4_external_api_msgs/srv/SetEmergency
+    remap_target: /api/autoware/set/emergency
   - name: set_pause
     message_type: tier4_control_msgs/srv/SetPause
     remap_target: /control/vehicle_cmd_gate/set_pause
