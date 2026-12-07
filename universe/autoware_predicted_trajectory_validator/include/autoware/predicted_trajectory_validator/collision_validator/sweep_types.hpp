@@ -193,14 +193,13 @@ struct EgoSweep
 {
   EgoSweep(
     detail::TimeTrajectory times_in, detail::PoseTrajectory poses_in,
-    const detail::FootprintTrajectory & footprints, std::vector<bool> stopped_in, bool forward_in);
+    const detail::FootprintTrajectory & footprints, std::vector<bool> stopped_in);
 
   detail::TimeTrajectory times;
   detail::PoseTrajectory poses;
   std::vector<Polygon2d> polygons;
   std::vector<bool> stopped;
   detail::TrajectoryData trajectory;
-  bool forward;
 
   const Polygon2d & now() const { return polygons.front(); }
 };

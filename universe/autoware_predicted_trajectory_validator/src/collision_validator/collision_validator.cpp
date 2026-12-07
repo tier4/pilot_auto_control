@@ -174,7 +174,7 @@ void CollisionValidator::validate(
   try {
     autoware_utils_debug::ScopedTimeTrack st("collision_evaluator_evaluate", *time_keeper_);
     candidates = collision_evaluator_.evaluate(
-      predicted_trajectory, odom, vehicle_info, objects, evaluated_clusters);
+      predicted_trajectory, vehicle_info, objects, evaluated_clusters);
   } catch (const std::exception & e) {
     RCLCPP_WARN_THROTTLE(
       logger_, steady_clock_, 5000, "collision evaluation skipped: %s", e.what());
