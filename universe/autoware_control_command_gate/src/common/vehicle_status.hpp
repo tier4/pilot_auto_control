@@ -25,6 +25,8 @@
 #include <geometry_msgs/msg/accel_with_covariance_stamped.hpp>
 #include <nav_msgs/msg/odometry.hpp>
 
+#include <string>
+
 namespace autoware::control_command_gate
 {
 
@@ -48,6 +50,18 @@ public:
 
 private:
   static constexpr double velocity_buffer_time_sec = 10.0;
+
+  void on_kinematics(const Odometry & msg);
+  void on_acceleration(const AccelWithCovarianceStamped & msg);
+  void on_steering(const SteeringReport & msg);
+  void on_control_mode(const ControlModeReport & msg);
+  void warn_invalid_status(const std::string & name) const;
+
+  rclcpp::Node & node_;
+  rclcpp::Subscription<Odometry>::SharedPtr sub_kinematics_;
+  rclcpp::Subscription<AccelWithCovarianceStamped>::SharedPtr sub_acceleration_;
+  rclcpp::Subscription<SteeringReport>::SharedPtr sub_steering_;
+  rclcpp::Subscription<ControlModeReport>::SharedPtr sub_control_mode_;
 
   void on_kinematics(const Odometry & msg);
 
