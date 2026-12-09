@@ -306,6 +306,24 @@ TEST(TrajectoryFollowerTest, ReturnsErrorWhenTrajectoryIsEmpty)
   EXPECT_EQ(result.error().level, TrajectoryFollowerError::Level::info);
 }
 
+/// The controllers stamp their commands with the time the caller gives, and the timeout check
+/// reads them back on the clock type of that time. A caller on RCL_SYSTEM_TIME gets a command
+/// as one on RCL_ROS_TIME does.
+TEST(TrajectoryFollowerTest, RunsOnTheClockTypeOfTheCaller)
+{
+  // Arrange
+  auto trajectory_follower = make_default_trajectory_follower();
+  const auto input_data = make_input_data(make_long_straight_trajectory(1.0f), 1.0, 0.0);
+  const rclcpp::Time stamp(1, 0, RCL_SYSTEM_TIME);
+
+  // Act
+  const auto result = trajectory_follower.run(input_data, stamp);
+
+  // Assert
+  ASSERT_TRUE(result.has_value()) << result.error().message;
+  EXPECT_EQ(rclcpp::Time(result->control_cmd.stamp, RCL_SYSTEM_TIME), stamp);
+}
+
 // lateral
 
 TEST(TrajectoryFollowerTest, KeepsSteeringStraightOnStraightTrajectory)
