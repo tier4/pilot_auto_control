@@ -528,11 +528,14 @@ public:
    * MPPI already models actuator delay, so the MPC input-delay lookahead is not applied here.
    * The predicted path starts at ego and rolls forward through the rate-limited commands and
    * actuator delay.
+   * @param trajectory_received_at Time the follower first received the trajectory.
+   * @param stamp Timestamp of this control cycle, applied to every message in the result. It has
+   * to have the clock type of trajectory_received_at, because the age of the trajectory is the
+   * difference of the two.
    */
   MpcResult calculateTrajectorySteeringPassthrough(
     const SteeringReport & current_steer, const Odometry & current_kinematics,
-    const std::optional<rclcpp::Time> & trajectory_received_at,
-    const builtin_interfaces::msg::Time & stamp);
+    const std::optional<rclcpp::Time> & trajectory_received_at, const rclcpp::Time & stamp);
 
   /**
    * @brief Set the reference trajectory to be followed.
