@@ -173,6 +173,39 @@ protected:
     mpc.setReferenceTrajectory(dummy_straight_trajectory, trajectory_param, current_kinematics);
   }
 
+  /// An MPC that follows a temporal trajectory carrying 0.4 rad of steering by the passthrough,
+  /// with the ego 1 m to the left of it. The odometry of the ego is written to odom.
+  std::unique_ptr<MPC> makeTemporalPassthroughMPC(nav_msgs::msg::Odometry & odom)
+  {
+    auto mpc = std::make_unique<MPC>();
+    mpc->setVehicleModel(
+      std::make_shared<KinematicsBicycleModel>(wheelbase, steer_limit, steer_tau));
+    initializeMPC(*mpc);
+    mpc->m_use_temporal_trajectory = true;
+    mpc->m_param.input_delay = 3.0 * ctrl_period;
+    mpc->m_input_buffer = {0.0, 0.0, 0.0};
+    mpc->m_steering_passthrough_rate_limit_rad_s = 0.5;
+    mpc->m_steering_passthrough_timeout_s = 10.0;
+    mpc->initializeSteeringPredictor();
+
+    Trajectory reference;
+    for (size_t i = 0; i <= 20; ++i) {
+      auto point = makePoint(0.2 * static_cast<double>(i), 0.0, 2.0f);
+      point.pose.orientation.w = 1.0;
+      point.front_wheel_angle_rad = 0.4f;
+      point.time_from_start = rclcpp::Duration::from_seconds(0.1 * static_cast<double>(i));
+      reference.points.push_back(point);
+    }
+    auto ego_pose = reference.points.front().pose;
+    ego_pose.position.y = 1.0;
+    odom = makeOdometry(ego_pose, 2.0);
+    auto filtering_param = trajectory_param;
+    filtering_param.enable_path_smoothing = false;
+    filtering_param.extend_trajectory_for_end_yaw_control = false;
+    mpc->setReferenceTrajectory(reference, filtering_param, odom);
+    return mpc;
+  }
+
   void SetUp() override
   {
     rclcpp::init(0, nullptr);
@@ -483,31 +516,9 @@ TEST_F(MPCTest, MultiSolveWithBuffer)
 
 TEST_F(MPCTest, PassthroughPredictionStartsAtEgoAndIncludesRateAndActuatorDelay)
 {
-  auto mpc = std::make_unique<MPC>();
-  mpc->setVehicleModel(std::make_shared<KinematicsBicycleModel>(wheelbase, steer_limit, steer_tau));
-  initializeMPC(*mpc);
-  mpc->m_use_temporal_trajectory = true;
-  mpc->m_param.input_delay = 3.0 * ctrl_period;
-  mpc->m_input_buffer = {0.0, 0.0, 0.0};
-  mpc->m_steering_passthrough_rate_limit_rad_s = 0.5;
-  mpc->m_steering_passthrough_timeout_s = 10.0;
-  mpc->initializeSteeringPredictor();
-
-  Trajectory reference;
-  for (size_t i = 0; i <= 20; ++i) {
-    auto point = makePoint(0.2 * static_cast<double>(i), 0.0, 2.0f);
-    point.pose.orientation.w = 1.0;
-    point.front_wheel_angle_rad = 0.4f;
-    point.time_from_start = rclcpp::Duration::from_seconds(0.1 * static_cast<double>(i));
-    reference.points.push_back(point);
-  }
-  auto ego_pose = reference.points.front().pose;
-  ego_pose.position.y = 1.0;
-  const auto odom = makeOdometry(ego_pose, 2.0);
-  auto filtering_param = trajectory_param;
-  filtering_param.enable_path_smoothing = false;
-  filtering_param.extend_trajectory_for_end_yaw_control = false;
-  mpc->setReferenceTrajectory(reference, filtering_param, odom);
+  nav_msgs::msg::Odometry odom;
+  auto mpc = makeTemporalPassthroughMPC(odom);
+  const auto & ego_pose = odom.pose.pose;
 
   // The trajectory arrives in this very control cycle.
   const rclcpp::Time received_at(1, 0, RCL_ROS_TIME);
@@ -531,6 +542,22 @@ TEST_F(MPCTest, PassthroughPredictionStartsAtEgoAndIncludesRateAndActuatorDelay)
   ASSERT_EQ(mpc->m_input_buffer.size(), 3U);
   EXPECT_NEAR(mpc->m_input_buffer.back(), ctrl_cmd.steering_tire_angle, 1.0e-6);
   EXPECT_NEAR(mpc->m_raw_steer_cmd_prev, ctrl_cmd.steering_tire_angle, 1.0e-6);
+}
+
+/// The age of the trajectory is the difference of two times the caller gives. The passthrough
+/// accepts them on any clock type, as long as both have the same one.
+TEST_F(MPCTest, PassthroughAcceptsTimesOnTheClockTypeOfTheCaller)
+{
+  nav_msgs::msg::Odometry odom;
+  auto mpc = makeTemporalPassthroughMPC(odom);
+
+  const rclcpp::Time received_at(1, 0, RCL_SYSTEM_TIME);
+  const rclcpp::Time stamp(1, 100'000'000, RCL_SYSTEM_TIME);
+  const auto mpc_result = mpc->calculateTrajectorySteeringPassthrough(
+    neutral_steer, odom, std::optional<rclcpp::Time>{received_at}, stamp);
+
+  EXPECT_TRUE(mpc_result.result) << mpc_result.reason;
+  EXPECT_EQ(rclcpp::Time(mpc_result.ctrl_cmd.stamp).nanoseconds(), stamp.nanoseconds());
 }
 
 TEST_F(MPCTest, SyncingPassthroughFilterPreservesDelayAndRawCommandHistory)
