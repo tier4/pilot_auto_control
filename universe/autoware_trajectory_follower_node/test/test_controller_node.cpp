@@ -26,6 +26,7 @@
 #include "geometry_msgs/msg/accel_with_covariance_stamped.hpp"
 #include "nav_msgs/msg/odometry.hpp"
 
+#include <algorithm>
 #include <chrono>
 #include <iostream>
 #include <memory>
@@ -261,4 +262,53 @@ TEST_F(FakeNodeFixture, longitudinal_check_steer_converged)
 
   // Keep stopped state when the lateral control is not converged.
   EXPECT_DOUBLE_EQ(tester.cmd_msg->longitudinal.velocity, 0.0f);
+}
+
+/// The steering passthrough rejects a trajectory older than its timeout, and computes the age
+/// as the time of the control cycle minus the time the node took the trajectory. The node takes
+/// the trajectory within the cycle, so it has to stamp the receipt with the time of the cycle:
+/// a later clock reading makes every new trajectory look stale, and a planner that sends one
+/// every cycle never gets its steering through. This test sends a new trajectory every cycle
+/// on the running clock and expects the steering of the trajectory to reach the command.
+TEST_F(FakeNodeFixture, steering_passthrough_accepts_a_trajectory_taken_in_the_same_cycle)
+{
+  auto node_options = makeNodeOptions();
+  node_options.append_parameter_override("trajectory_reference_mode", "temporal");
+  node_options.append_parameter_override("steering_direct_passthrough", true);
+  ControllerTester tester(this, node_options);
+
+  tester.publish_odom_vx(1.0);
+  tester.publish_autonomous_operation_mode();
+  tester.publish_default_steer();
+  tester.publish_default_acc();
+
+  constexpr float trajectory_steering = 0.2f;
+  const auto make_trajectory = [&tester]() {
+    Trajectory traj;
+    traj.header.stamp = tester.node->now();
+    traj.header.frame_id = "map";
+    for (int i = 0; i <= 30; ++i) {
+      auto point = make_traj_point(0.1 * i, 0.0, 1.0f);
+      point.pose.orientation.w = 1.0;
+      point.front_wheel_angle_rad = trajectory_steering;
+      point.time_from_start = rclcpp::Duration::from_seconds(0.1 * i);
+      traj.points.push_back(point);
+    }
+    return traj;
+  };
+
+  float max_steering = 0.0f;
+  for (int cycle = 0; cycle < 100 && max_steering <= 0.0f; ++cycle) {
+    tester.traj_pub->publish(make_trajectory());
+    rclcpp::spin_some(tester.node->get_node_base_interface());
+    rclcpp::spin_some(get_fake_node());
+    if (tester.received_control_command) {
+      max_steering = std::max(max_steering, tester.cmd_msg->lateral.steering_tire_angle);
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds{30});
+  }
+
+  ASSERT_TRUE(tester.received_control_command);
+  EXPECT_GT(max_steering, 0.0f);
+  EXPECT_LE(max_steering, trajectory_steering);
 }
