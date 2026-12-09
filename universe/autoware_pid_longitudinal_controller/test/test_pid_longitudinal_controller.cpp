@@ -27,9 +27,11 @@
 namespace
 {
 using autoware::motion::control::pid_longitudinal_controller::ControlState;
+using autoware::motion::control::pid_longitudinal_controller::DebugValues;
 using autoware::motion::control::pid_longitudinal_controller::OperationModeState;
 using autoware::motion::control::pid_longitudinal_controller::PidLongitudinalController;
 using autoware::motion::control::pid_longitudinal_controller::PidLongitudinalControllerConfig;
+using autoware::motion::control::pid_longitudinal_controller::PidLongitudinalControllerResult;
 using autoware::motion::control::trajectory_follower::InputData;
 using autoware_planning_msgs::msg::Trajectory;
 using autoware_planning_msgs::msg::TrajectoryPoint;
@@ -190,6 +192,22 @@ InputData make_input_data(
   }
   return input_data;
 }
+
+// Helper function that reads one entry of the debug message a cycle produced.
+double debug_value(const PidLongitudinalControllerResult & result, const DebugValues::TYPE type)
+{
+  return result.debug_message.data.at(static_cast<std::size_t>(type));
+}
+
+// Helper function that sets the same acceleration on every point of the trajectory, so that the
+// feed-forward term of the velocity feedback is non-zero.
+Trajectory with_acceleration(Trajectory trajectory, const double acceleration)
+{
+  for (auto & point : trajectory.points) {
+    point.acceleration_mps2 = static_cast<float>(acceleration);
+  }
+  return trajectory;
+}
 }  // namespace
 
 TEST(PidLongitudinalController, StaysStoppedWhenCloseToStopPoint)
@@ -293,6 +311,87 @@ TEST(PidLongitudinalController, SetConfigAppliesNewStoppedStateCommand)
   // Assert
   EXPECT_EQ(result.control_state, ControlState::STOPPED);
   EXPECT_FLOAT_EQ(result.output.control_cmd.acceleration, new_config.stopped_state_params.acc);
+}
+
+TEST(PidLongitudinalController, SetConfigAppliesNewPitchFilterGain)
+{
+  // Arrange
+  // Construct with a slow pitch filter, then make it pass the raw pitch through via setConfig.
+  // RAW_PITCH uses the filtered pitch of the ego pose as the slope.
+  auto config = make_default_config();
+  config.slope_source = PidLongitudinalControllerConfig::SlopeSource::RAW_PITCH;
+  config.lpf_pitch_gain = 0.95;
+  PidLongitudinalController controller(config);
+
+  auto new_config = config;
+  new_config.lpf_pitch_gain = 0.0;
+  controller.setConfig(new_config);
+
+  // Pitch the ego about the y axis; yaw stays zero, so the nearest search is unaffected.
+  constexpr double pitch = 0.05;
+  auto input_data = make_input_data(make_straight_trajectory(10, 0.0));
+  input_data.current_odometry.pose.pose.orientation.y = std::sin(pitch / 2.0);
+  input_data.current_odometry.pose.pose.orientation.w = std::cos(pitch / 2.0);
+
+  // Act
+  const auto result = controller.run(input_data, make_time(0.0), true);
+
+  // Assert
+  // With a gain of zero the filter output equals its input after a single sample.
+  const double raw_pitch = debug_value(result, DebugValues::TYPE::PITCH_RAW_RAD);
+  EXPECT_NEAR(std::abs(raw_pitch), pitch, 1e-6);
+  EXPECT_NEAR(debug_value(result, DebugValues::TYPE::PITCH_LPF_RAD), raw_pitch, 1e-6);
+}
+
+TEST(PidLongitudinalController, PidFeedbackScalesFeedForwardOnSpatialTrajectory)
+{
+  // Arrange
+  // With the velocity lookahead feedback off, the PID feedback runs and the feed-forward
+  // acceleration is scaled by current / target velocity on a spatial trajectory.
+  auto config = make_default_config();
+  config.enable_velocity_lookahead_feedback = false;
+  PidLongitudinalController controller(config);
+  constexpr double target_vel = 5.0;
+  constexpr double current_vel = 3.0;
+  constexpr double target_acc = 1.0;
+  const auto trajectory = with_acceleration(make_straight_trajectory(30, target_vel), target_acc);
+
+  // Act
+  const auto result =
+    controller.run(make_input_data(trajectory, current_vel), make_time(0.0), true);
+
+  // Assert
+  EXPECT_EQ(result.control_state, ControlState::DRIVE);
+  const double error_vel_filtered = debug_value(result, DebugValues::TYPE::ERROR_VEL_FILTERED);
+  EXPECT_GT(error_vel_filtered, 0.0);
+  EXPECT_NEAR(
+    debug_value(result, DebugValues::TYPE::ACC_CMD_FB_P_CONTRIBUTION),
+    config.pid_gains.kp * error_vel_filtered, 1e-6);
+  const double ff_scale = debug_value(result, DebugValues::TYPE::FF_SCALE);
+  EXPECT_NEAR(ff_scale, current_vel / target_vel, 1e-6);
+  EXPECT_NEAR(debug_value(result, DebugValues::TYPE::ACC_CMD_FF), target_acc * ff_scale, 1e-6);
+}
+
+TEST(PidLongitudinalController, PidFeedbackKeepsFeedForwardUnscaledOnTemporalTrajectory)
+{
+  // Arrange
+  // A temporal trajectory already gives the acceleration in time, so the feed-forward is not
+  // scaled even though the current velocity differs from the target.
+  auto config = make_default_config();
+  config.enable_velocity_lookahead_feedback = false;
+  config.use_temporal_trajectory = true;
+  PidLongitudinalController controller(config);
+  constexpr double target_acc = 1.0;
+  const auto trajectory =
+    with_acceleration(make_temporal_trajectory(20, 5.0, 0.1, 0.0), target_acc);
+
+  // Act
+  const auto result = controller.run(make_input_data(trajectory, 3.0), make_time(0.5), true);
+
+  // Assert
+  EXPECT_EQ(result.control_state, ControlState::DRIVE);
+  EXPECT_DOUBLE_EQ(debug_value(result, DebugValues::TYPE::FF_SCALE), 1.0);
+  EXPECT_NEAR(debug_value(result, DebugValues::TYPE::ACC_CMD_FF), target_acc, 1e-6);
 }
 
 TEST(PidLongitudinalController, TransitionsToStoppingNearStopPoint)
