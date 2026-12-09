@@ -133,9 +133,11 @@ private:
   /**
    * @brief compute control command, and publish periodically
    */
-  boost::optional<trajectory_follower::InputData> createInputData(rclcpp::Clock & clock);
+  /// \param stamp Time of this control cycle. A trajectory taken in this cycle is stamped with it.
+  boost::optional<trajectory_follower::InputData> createInputData(
+    rclcpp::Clock & clock, const rclcpp::Time & stamp);
   void callbackTimerControl();
-  bool processData(rclcpp::Clock & clock);
+  bool processData(rclcpp::Clock & clock, const rclcpp::Time & stamp);
   void check_cyclic_message_timeout(diagnostic_updater::DiagnosticStatusWrapper & stat);
   LateralControllerMode getLateralControllerMode(const std::string & algorithm_name) const;
   LongitudinalControllerMode getLongitudinalControllerMode(

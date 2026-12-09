@@ -156,7 +156,7 @@ void Controller::check_cyclic_message_timeout(diagnostic_updater::DiagnosticStat
   }
 }
 
-bool Controller::processData(rclcpp::Clock & clock)
+bool Controller::processData(rclcpp::Clock & clock, const rclcpp::Time & stamp)
 {
   bool is_ready = true;
 
@@ -179,7 +179,10 @@ bool Controller::processData(rclcpp::Clock & clock)
   is_ready &= getData(current_steering_ptr_, sub_steering_, "steering");
   const auto previous_trajectory_ptr = current_trajectory_ptr_;
   if (getData(current_trajectory_ptr_, sub_ref_path_, "trajectory")) {
-    last_trajectory_taken_time_ = this->now();
+    // Stamp the receipt with the time of this cycle, not a later clock reading. The steering
+    // passthrough computes the age of the trajectory as the cycle time minus the receipt time, and
+    // a receipt later than the cycle would make a new trajectory look stale.
+    last_trajectory_taken_time_ = stamp;
     if (current_trajectory_ptr_ != previous_trajectory_ptr) {
       trajectory_received_at_ = last_trajectory_taken_time_;
     }
@@ -192,9 +195,10 @@ bool Controller::processData(rclcpp::Clock & clock)
   return is_ready;
 }
 
-boost::optional<trajectory_follower::InputData> Controller::createInputData(rclcpp::Clock & clock)
+boost::optional<trajectory_follower::InputData> Controller::createInputData(
+  rclcpp::Clock & clock, const rclcpp::Time & stamp)
 {
-  if (!processData(clock)) {
+  if (!processData(clock, stamp)) {
     return {};
   }
 
@@ -216,7 +220,7 @@ void Controller::callbackTimerControl()
   const rclcpp::Time stamp = this->now();
 
   // 1. create input data
-  const auto input_data = createInputData(*get_clock());
+  const auto input_data = createInputData(*get_clock(), stamp);
   if (!input_data) {
     RCLCPP_INFO_THROTTLE(
       get_logger(), *get_clock(), 5000, "Control is skipped since input data is not ready.");
