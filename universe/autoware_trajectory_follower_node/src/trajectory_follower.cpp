@@ -52,12 +52,16 @@ std::optional<TrajectoryFollowerError> checkTimeOut(
   const double timeout_thr_sec)
 {
   // TODO(Horibe): Think specification. This comes from the old implementation.
-  if ((stamp - rclcpp::Time(lat_out.control_cmd.stamp)).seconds() > timeout_thr_sec) {
+  // The controllers stamp their commands with stamp, so the command times are read on its clock
+  // type. rclcpp::Time(msg) would assume RCL_ROS_TIME and throw for another clock type.
+  const rclcpp::Time lat_stamp(lat_out.control_cmd.stamp, stamp.get_clock_type());
+  const rclcpp::Time lon_stamp(lon_out.control_cmd.stamp, stamp.get_clock_type());
+  if ((stamp - lat_stamp).seconds() > timeout_thr_sec) {
     return TrajectoryFollowerError{
       TrajectoryFollowerError::Level::error,
       "Lateral control command too old, control_cmd will not be published."};
   }
-  if ((stamp - rclcpp::Time(lon_out.control_cmd.stamp)).seconds() > timeout_thr_sec) {
+  if ((stamp - lon_stamp).seconds() > timeout_thr_sec) {
     return TrajectoryFollowerError{
       TrajectoryFollowerError::Level::error,
       "Longitudinal control command too old, control_cmd will not be published."};
