@@ -466,10 +466,12 @@ Trajectory MPC::calculatePassthroughPredictedTrajectory(
 
 MpcResult MPC::calculateTrajectorySteeringPassthrough(
   const SteeringReport & current_steer, const Odometry & current_kinematics,
-  const std::optional<rclcpp::Time> & trajectory_received_at,
-  const builtin_interfaces::msg::Time & stamp)
+  const std::optional<rclcpp::Time> & trajectory_received_at, const rclcpp::Time & stamp)
 {
-  const rclcpp::Time now(stamp);
+  // The steering predictor and the reference trajectory keep their times on RCL_ROS_TIME, as in
+  // calculateMPC(). The age of the trajectory compares two times given by the caller, so it uses
+  // stamp with the caller's clock type.
+  const rclcpp::Time now(static_cast<builtin_interfaces::msg::Time>(stamp));
   // Nearest-point debug messages, filled once getData() succeeds, as calculateMPC() does.
   std::optional<MpcDebugTopicMessage> debug_msgs{};
   const auto make_debug_msgs = [this](const MPCData & mpc_data) {
@@ -586,7 +588,7 @@ MpcResult MPC::calculateTrajectorySteeringPassthrough(
   if (!trajectory_received_at) {
     return make_failure("steering passthrough trajectory receipt time is unavailable.");
   }
-  const double trajectory_elapsed_s = (now - *trajectory_received_at).seconds();
+  const double trajectory_elapsed_s = (stamp - *trajectory_received_at).seconds();
   if (
     !std::isfinite(trajectory_elapsed_s) || trajectory_elapsed_s < 0.0 ||
     trajectory_elapsed_s > m_steering_passthrough_timeout_s ||
