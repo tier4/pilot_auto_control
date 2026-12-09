@@ -117,7 +117,7 @@ struct MpcLateralControllerConfig
   bool use_steer_prediction{false};
   bool use_delayed_initial_state{false};
   bool use_temporal_trajectory{false};
-  bool use_trajectory_steering_for_feedforward{false};
+  bool use_trajectory_steering_for_feedforward{true};
   bool publish_debug_trajectories{false};
 
   SteeringPassthroughParam steering_passthrough{};

@@ -1010,3 +1010,16 @@ TEST(MpcLateralControllerTest, DISABLED_BackwardPathReversesTheSteeringDirection
 
   EXPECT_LT(output.control_cmd.steering_tire_angle, 0.0f);
 }
+
+/// Pins what the controller commands on dev on the path of the disabled test above, so that a
+/// change to the reverse steering shows up while that test is disabled. Remove this test when
+/// the disabled one is enabled again.
+TEST(MpcLateralControllerTest, BackwardPathSteeringKeepsTheBehaviourOfDev)
+{
+  MpcLateralController controller(make_default_config(), no_log);
+  const auto input = Input().following(left_curve_path()).planned_at(-1.0).driving_at(-1.0);
+
+  const auto output = controller.run(input, at(0.0)).output;
+
+  EXPECT_NEAR(output.control_cmd.steering_tire_angle, 0.00157194899, 1.0e-6);
+}
