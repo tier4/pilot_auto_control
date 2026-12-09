@@ -102,6 +102,7 @@ void PidLongitudinalController::setConfig(const PidLongitudinalControllerConfig 
     config.pid_limits.max_d_effort, config.pid_limits.min_d_effort);
   m_lpf_vel_error->setGain(config.lpf_vel_error_gain);
   m_lpf_acc_error->setGain(config.lpf_acc_error_gain);
+  m_lpf_pitch->setGain(config.lpf_pitch_gain);
   m_smooth_stop->setParams(config.smooth_stop_params);
 }
 
