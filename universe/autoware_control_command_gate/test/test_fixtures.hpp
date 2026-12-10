@@ -17,9 +17,9 @@
 
 #include "command/filter.hpp"
 #include "command/interface.hpp"
+#include "command/selector.hpp"
 #include "test_utils.hpp"
 
-#include <autoware_command_mode_types/sources.hpp>
 #include <rclcpp/rclcpp.hpp>
 
 #include <rosgraph_msgs/msg/clock.hpp>
@@ -37,7 +37,7 @@
 namespace autoware::control_command_gate::test
 {
 
-constexpr uint16_t builtin_id = autoware::command_mode_types::sources::builtin;
+constexpr uint16_t builtin_id = autoware::control_command_gate::source_types::builtin;
 constexpr uint16_t main_id = 12;
 constexpr uint16_t in_lane_stop_id = 31;
 
