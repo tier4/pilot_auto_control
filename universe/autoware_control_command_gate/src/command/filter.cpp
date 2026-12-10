@@ -14,7 +14,7 @@
 
 #include "filter.hpp"
 
-#include <autoware_command_mode_types/sources.hpp>
+#include "selector.hpp"
 
 #include <algorithm>
 #include <limits>
@@ -74,7 +74,7 @@ double CommandFilter::get_delta_time()
 Control CommandFilter::filter_command(uint16_t source_id, const Control & msg)
 {
   const auto dt = get_delta_time();
-  const bool apply_steer_accel_limit = source_id != autoware::command_mode_types::sources::builtin;
+  const bool apply_steer_accel_limit = source_id != source_types::builtin;
   const auto current_steering = vehicle_status_.get_current_steering();
   const auto current_velocity = vehicle_status_.get_current_velocity();
 
