@@ -39,17 +39,11 @@ if(BUILD_TESTING)
     test/test_steer_accel_limit.cpp
     test/test_command_filter_integration.cpp
     test/test_clip_diagnostics.cpp
+    test/test_vehicle_status_nan.cpp
   )
-  target_include_directories(test_control_command_gate PRIVATE
-    "src"
-  )
-  ament_target_dependencies(test_control_command_gate
-    rclcpp
-    rosgraph_msgs
-  )
-  target_link_libraries(test_control_command_gate
-    ${PROJECT_NAME}
-  )
+  target_include_directories(test_vehicle_status_nan PRIVATE "src")
+  target_link_libraries(test_vehicle_status_nan ${PROJECT_NAME})
+  ament_target_dependencies(test_control_command_gate rclcpp rosgraph_msgs)
 endif()
 
 ament_auto_package(INSTALL_TO_SHARE config launch)

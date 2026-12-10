@@ -14,6 +14,9 @@
 
 #include "vehicle_status.hpp"
 
+#include <cmath>
+#include <functional>
+#include <string>
 #include <utility>
 
 namespace autoware::control_command_gate
@@ -24,27 +27,53 @@ VehicleStatus::VehicleStatus(autoware::agnocast_wrapper::Node & node)
 {
   stop_check_duration_ = node.declare_parameter<double>("stop_check_duration");
 
+  using std::placeholders::_1;
   sub_kinematics_ = node.create_subscription<Odometry>(
-    "/localization/kinematic_state", 1, [this](const Odometry & msg) { on_kinematics(msg); });
+    "/localization/kinematic_state", 1, std::bind(&VehicleStatus::on_kinematics, this, _1));
   sub_acceleration_ = node.create_subscription<AccelWithCovarianceStamped>(
-    "/localization/acceleration", 1,
-    [this](const AccelWithCovarianceStamped & msg) { current_acceleration_ = msg; });
+    "/localization/acceleration", 1, std::bind(&VehicleStatus::on_acceleration, this, _1));
   sub_steering_ = node.create_subscription<SteeringReport>(
-    "/vehicle/status/steering_status", 1,
-    [this](const SteeringReport & msg) { current_steering_ = msg; });
+    "/vehicle/status/steering_status", 1, std::bind(&VehicleStatus::on_steering, this, _1));
   sub_control_mode_ = node.create_subscription<ControlModeReport>(
-    "/vehicle/status/control_mode", 1,
-    [this](const ControlModeReport & msg) { current_control_mode_ = msg; });
+    "/vehicle/status/control_mode", 1, std::bind(&VehicleStatus::on_control_mode, this, _1));
 }
 
 void VehicleStatus::on_kinematics(const Odometry & msg)
 {
+  if (!std::isfinite(msg.twist.twist.linear.x)) {
+    warn_invalid_status("kinematic_state");
+    return;
+  }
   current_kinematics_ = msg;
+}
 
-  geometry_msgs::msg::TwistStamped twist;
-  twist.header = msg.header;
-  twist.twist = msg.twist.twist;
-  vehicle_stop_checker_.addTwist(twist);
+void VehicleStatus::on_acceleration(const AccelWithCovarianceStamped & msg)
+{
+  if (!std::isfinite(msg.accel.accel.linear.x)) {
+    warn_invalid_status("acceleration");
+    return;
+  }
+  current_acceleration_ = msg;
+}
+
+void VehicleStatus::on_steering(const SteeringReport & msg)
+{
+  if (!std::isfinite(msg.steering_tire_angle)) {
+    warn_invalid_status("steering_status");
+    return;
+  }
+  current_steering_ = msg;
+}
+
+void VehicleStatus::on_control_mode(const ControlModeReport & msg)
+{
+  current_control_mode_ = msg;
+}
+
+void VehicleStatus::warn_invalid_status(const std::string & name) const
+{
+  RCLCPP_ERROR_STREAM_THROTTLE(
+    node_.get_logger(), *node_.get_clock(), 1000, "invalid vehicle status: " + name);
 }
 
 bool VehicleStatus::is_autoware_control_enabled() const
