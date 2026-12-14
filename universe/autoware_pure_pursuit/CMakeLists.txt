@@ -31,12 +31,15 @@ target_link_libraries(${PROJECT_NAME}_lateral_controller
 
 autoware_agnocast_wrapper_setup(${PROJECT_NAME}_lateral_controller)
 
-# The tests build an agnocast_wrapper::Node; the gtest main brings up no agnocast context.
-if(BUILD_TESTING AND NOT "$ENV{ENABLE_AGNOCAST}" STREQUAL "1")
+if(BUILD_TESTING)
+  set(TEST_LATERAL_CONTROLLER_SOURCES test/test_pure_pursuit_lateral_controller.cpp)
+  # test_pure_pursuit_lateral_controller_node.cpp builds an agnocast_wrapper::Node; the gtest main
+  # brings up no agnocast context.
+  if(NOT "$ENV{ENABLE_AGNOCAST}" STREQUAL "1")
+    list(APPEND TEST_LATERAL_CONTROLLER_SOURCES test/test_pure_pursuit_lateral_controller_node.cpp)
+  endif()
   set(TEST_LATERAL_CONTROLLER_EXE test_pure_pursuit_lateral_controller)
-  ament_add_ros_isolated_gtest(${TEST_LATERAL_CONTROLLER_EXE}
-    test/test_pure_pursuit_lateral_controller.cpp
-  )
+  ament_add_ros_isolated_gtest(${TEST_LATERAL_CONTROLLER_EXE} ${TEST_LATERAL_CONTROLLER_SOURCES})
   target_link_libraries(${TEST_LATERAL_CONTROLLER_EXE} ${PROJECT_NAME}_lateral_controller)
   ament_target_dependencies(${TEST_LATERAL_CONTROLLER_EXE} ament_index_cpp)
 endif()

@@ -14,9 +14,11 @@
 
 #include "autoware/pid_longitudinal_controller/pid_longitudinal_controller_node.hpp"
 
+#include "autoware_utils/system/stop_watch.hpp"
 #include "autoware_vehicle_info_utils/vehicle_info_utils.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -214,6 +216,16 @@ PidLongitudinalControllerConfig create_config(autoware::agnocast_wrapper::Node &
 
   return config;
 }
+
+void publish_processing_time(
+  const AUTOWARE_PUBLISHER_PTR(autoware_internal_debug_msgs::msg::Float64Stamped) & publisher,
+  autoware_utils::StopWatch<std::chrono::milliseconds> & stop_watch, rclcpp::Clock & clock)
+{
+  autoware_internal_debug_msgs::msg::Float64Stamped processing_time;
+  processing_time.stamp = clock.now();
+  processing_time.data = stop_watch.toc();
+  publisher->publish(processing_time);
+}
 }  // namespace
 
 PidLongitudinalControllerNode::PidLongitudinalControllerNode(
@@ -235,6 +247,9 @@ PidLongitudinalControllerNode::PidLongitudinalControllerNode(
   m_pub_debug = node.create_publisher<autoware_internal_debug_msgs::msg::Float32MultiArrayStamped>(
     "~/output/longitudinal_diagnostic", rclcpp::QoS{1});
   m_pub_virtual_wall_marker = node.create_publisher<MarkerArray>("~/virtual_wall", 1);
+  m_pub_processing_time_ms =
+    node.create_publisher<autoware_internal_debug_msgs::msg::Float64Stamped>(
+      "~/longitudinal/debug/processing_time_ms", 1);
 
   // set parameter callback
   m_set_param_res = node.add_on_set_parameters_callback(
@@ -357,25 +372,22 @@ rcl_interfaces::msg::SetParametersResult PidLongitudinalControllerNode::paramCal
   return result;
 }
 
-bool PidLongitudinalControllerNode::isReady(
-  [[maybe_unused]] const trajectory_follower::InputData & input_data)
+tl::expected<trajectory_follower::LongitudinalOutput, std::string>
+PidLongitudinalControllerNode::run(
+  const trajectory_follower::InputData & input_data, const rclcpp::Time & stamp,
+  const trajectory_follower::LateralSyncData & lateral_sync_data)
 {
-  return true;
-}
-
-trajectory_follower::LongitudinalOutput PidLongitudinalControllerNode::run(
-  trajectory_follower::InputData const & input_data)
-{
-  // capture the time once for this control cycle
-  const rclcpp::Time current_time = clock_->now();
+  autoware_utils::StopWatch<std::chrono::milliseconds> stop_watch;
 
   const auto result =
-    controller_.run(input_data, current_time, lateral_sync_data_.is_steer_converged);
+    controller_.runDetailed(input_data, stamp, lateral_sync_data.is_steer_converged);
 
   control_state_ = result.control_state;
 
   emitLogs(result);
   publishMessage(result);
+
+  publish_processing_time(m_pub_processing_time_ms, stop_watch, *clock_);
 
   return result.output;
 }

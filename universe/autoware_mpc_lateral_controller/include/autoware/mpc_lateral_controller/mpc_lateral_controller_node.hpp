@@ -17,7 +17,7 @@
 
 #include "autoware/mpc_lateral_controller/mpc_lateral_controller.hpp"
 #include "autoware/mpc_lateral_controller/ros_log_writer.hpp"
-#include "autoware/trajectory_follower_base/lateral_controller_base.hpp"
+#include "autoware/trajectory_follower_base/lateral_controller_interface.hpp"
 #include "rclcpp/rclcpp.hpp"
 
 #include <autoware/agnocast_wrapper/diagnostic_updater.hpp>
@@ -26,6 +26,7 @@
 
 #include "autoware_internal_debug_msgs/msg/float32_multi_array_stamped.hpp"
 #include "autoware_internal_debug_msgs/msg/float32_stamped.hpp"
+#include "autoware_internal_debug_msgs/msg/float64_stamped.hpp"
 #include "autoware_planning_msgs/msg/trajectory.hpp"
 #include "geometry_msgs/msg/pose_stamped.hpp"
 
@@ -38,12 +39,13 @@ namespace autoware::motion::control::mpc_lateral_controller
 {
 using autoware_internal_debug_msgs::msg::Float32MultiArrayStamped;
 using autoware_internal_debug_msgs::msg::Float32Stamped;
+using autoware_internal_debug_msgs::msg::Float64Stamped;
 using autoware_planning_msgs::msg::Trajectory;
 using geometry_msgs::msg::PoseStamped;
 
 /// The node side of the lateral controller. It declares the parameters, builds the
 /// controller from them, publishes what a cycle produced and writes what it reported.
-class MpcLateralControllerNode : public trajectory_follower::LateralControllerBase
+class MpcLateralControllerNode : public trajectory_follower::LateralControllerInterface
 {
 public:
   /// \param node Reference to the node used only for the component and parameter initialization.
@@ -52,16 +54,12 @@ public:
     std::shared_ptr<autoware::agnocast_wrapper::diagnostic_updater::Updater> diag_updater);
   ~MpcLateralControllerNode() = default;
 
-  void set_steering_offset(double offset) override { m_controller->set_steering_offset(offset); }
-
   /// Read the parameters the controller needs from the node, declaring them on it.
   static MpcLateralControllerConfig createConfig(autoware::agnocast_wrapper::Node & node);
 
 private:
-  bool isReady(const trajectory_follower::InputData & input_data) override;
-
-  trajectory_follower::LateralOutput run(
-    trajectory_follower::InputData const & input_data) override;
+  tl::expected<trajectory_follower::LateralOutput, std::string> run(
+    const trajectory_follower::InputData & input_data, const rclcpp::Time & stamp) override;
 
   void publish(const MpcLateralControllerResult & result);
 
@@ -82,7 +80,6 @@ private:
   std::shared_ptr<autoware::agnocast_wrapper::diagnostic_updater::Updater> diag_updater_;
   rclcpp::node_interfaces::OnSetParametersCallbackHandle::SharedPtr m_set_param_res;
 
-  AUTOWARE_PUBLISHER_PTR(Trajectory) m_pub_predicted_traj;
   AUTOWARE_PUBLISHER_PTR(Trajectory) m_pub_predicted_traj_frenet;
   AUTOWARE_PUBLISHER_PTR(Trajectory) m_pub_resampled_reference_traj;
   AUTOWARE_PUBLISHER_PTR(PoseStamped) m_pub_nearest_pose;
@@ -90,6 +87,7 @@ private:
   AUTOWARE_PUBLISHER_PTR(Float32MultiArrayStamped) m_pub_nearest_info;
   AUTOWARE_PUBLISHER_PTR(Float32MultiArrayStamped) m_pub_debug_values;
   AUTOWARE_PUBLISHER_PTR(Float32Stamped) m_pub_steer_offset;
+  AUTOWARE_PUBLISHER_PTR(Float64Stamped) m_pub_processing_time_ms;
 };
 }  // namespace autoware::motion::control::mpc_lateral_controller
 
