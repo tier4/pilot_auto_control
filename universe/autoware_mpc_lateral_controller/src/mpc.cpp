@@ -168,13 +168,21 @@ void MPC::setParameters(const MPCParam & param)
   const auto count = static_cast<size_t>(steps);
   m_param = param;
   m_param.input_delay = steps * m_ctrl_period;
-  if (count != m_input_buffer.size()) {
-    m_input_buffer.assign(count, 0.0);
-  }
   if (m_steering_predictor) {
     m_steering_predictor->updateModel(m_param.steer_tau, m_param.input_delay);
   } else {
     initializeSteeringPredictor();
+  }
+
+  // Keep the newest commands. Approximate missing earlier cycles by holding the
+  // oldest available command, or the last one issued when coming from zero delay.
+  while (m_input_buffer.size() > count) {
+    m_input_buffer.pop_front();
+  }
+  if (m_input_buffer.size() < count) {
+    const double oldest =
+      m_input_buffer.empty() ? m_steering_predictor->lastSteerCmd() : m_input_buffer.front();
+    m_input_buffer.insert(m_input_buffer.begin(), count - m_input_buffer.size(), oldest);
   }
 }
 

@@ -629,25 +629,32 @@ TEST(MpcLateralControllerTest, ChangingDelayDuringATurnPreservesTheSteeringEstim
   auto clock = CycleClock().first_at(10.0).every(ctrl_period);
   const auto input = Input().following(left_curve_path()).planned_at(3.0).driving_at(3.0);
   constexpr size_t predicted_steer = 16;  // MPC diagnostic channel
+  std::vector<double> commands;
   double before = 0.0;
   for (int i = 0; i < 20; ++i) {
     const auto cycle = controller.runDetailed(input, at(clock.next_cycle()));
     ASSERT_TRUE(cycle.mpc.result);
+    commands.push_back(cycle.mpc.ctrl_cmd.steering_tire_angle);
     before = cycle.mpc.diagnostic.data.at(predicted_steer);
   }
   ASSERT_GT(before, 0.0);
 
   auto param = controller.mpcParam();
-  param.input_delay = 3 * ctrl_period;
-  controller.setMpcParam(param);
+  const double decay = std::exp(-ctrl_period / param.steer_tau);
+  for (const size_t delay_steps : {3U, 0U, 5U, 2U}) {
+    SCOPED_TRACE(delay_steps);
+    param.input_delay = delay_steps * ctrl_period;
+    controller.setMpcParam(param);
 
-  // No new command has reached the actuator yet. The estimate decays from the
-  // last prediction over one control period, even though the command queue is empty.
-  const auto next = controller.runDetailed(input, at(clock.next_cycle()));
-  ASSERT_TRUE(next.mpc.result);
-  EXPECT_NEAR(
-    next.mpc.diagnostic.data.at(predicted_steer), before * std::exp(-ctrl_period / param.steer_tau),
-    1e-6);
+    // The command issued this many cycles ago acts over the next interval.
+    const double applied = commands.at(commands.size() - 1 - delay_steps);
+    const auto next = controller.runDetailed(input, at(clock.next_cycle()));
+    ASSERT_TRUE(next.mpc.result);
+    const double predicted = next.mpc.diagnostic.data.at(predicted_steer);
+    EXPECT_NEAR(predicted, decay * before + (1.0 - decay) * applied, 1e-6);
+    before = predicted;
+    commands.push_back(next.mpc.ctrl_cmd.steering_tire_angle);
+  }
 }
 
 /// use_steer_prediction selects where the optimisation gets its initial angle. One source

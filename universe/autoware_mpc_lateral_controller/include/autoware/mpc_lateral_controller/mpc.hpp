@@ -573,8 +573,8 @@ public:
     m_qpsolver_ptr = qpsolver_ptr;
   }
 
-  /// Apply the MPC parameters after setting m_ctrl_period. Preserve the command history
-  /// when the effective delay stays the same.
+  /// Apply the MPC parameters after setting m_ctrl_period. Keep the newest commands
+  /// when the delay shrinks and extend the oldest available command when it grows.
   /// @throws std::invalid_argument if the period or delay is not finite, the period is
   /// zero or negative, or the delay is negative or too large for the compensation buffer.
   void setParameters(const MPCParam & param);

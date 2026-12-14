@@ -26,7 +26,13 @@ void SteeringPredictor::updateModel(const double steer_tau, const double input_d
 {
   m_steer_tau = steer_tau;
   if (input_delay != m_input_delay) {
-    m_ctrl_cmd_vec.clear();
+    // Each stamp is the issue time plus the delay. Convert each delay separately
+    // so changing back to zero exactly recovers the original issue time.
+    const auto shift =
+      rclcpp::Duration::from_seconds(input_delay) - rclcpp::Duration::from_seconds(m_input_delay);
+    for (auto & cmd : m_ctrl_cmd_vec) {
+      cmd.stamp = rclcpp::Time(cmd.stamp) + shift;
+    }
     m_input_delay = input_delay;
   }
 }
