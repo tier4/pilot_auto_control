@@ -166,12 +166,14 @@ void MPC::setParameters(const MPCParam & param)
   }
 
   const auto count = static_cast<size_t>(steps);
-  const bool reset_history = !m_steering_predictor || count != m_input_buffer.size();
   m_param = param;
   m_param.input_delay = steps * m_ctrl_period;
-  if (reset_history) {
-    // The predictor timestamps commands using the same delay as the compensation buffer.
+  if (count != m_input_buffer.size()) {
     m_input_buffer.assign(count, 0.0);
+  }
+  if (m_steering_predictor) {
+    m_steering_predictor->updateModel(m_param.steer_tau, m_param.input_delay);
+  } else {
     initializeSteeringPredictor();
   }
 }

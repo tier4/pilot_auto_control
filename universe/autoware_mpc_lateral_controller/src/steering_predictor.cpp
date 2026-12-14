@@ -22,6 +22,15 @@ SteeringPredictor::SteeringPredictor(const double steer_tau, const double steer_
 {
 }
 
+void SteeringPredictor::updateModel(const double steer_tau, const double input_delay)
+{
+  m_steer_tau = steer_tau;
+  if (input_delay != m_input_delay) {
+    m_ctrl_cmd_vec.clear();
+    m_input_delay = input_delay;
+  }
+}
+
 double SteeringPredictor::calcSteerPrediction(const rclcpp::Time & now)
 {
   auto t_start = m_time_prev;

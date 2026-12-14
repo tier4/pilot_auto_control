@@ -32,6 +32,10 @@ public:
   SteeringPredictor(const double steer_tau, const double steer_delay);
   ~SteeringPredictor() = default;
 
+  /// Keep the last estimate and its time. Only commands stamped with a different
+  /// delay must be discarded.
+  void updateModel(double steer_tau, double input_delay);
+
   /**
    * @brief Calculate the predicted steering based on the given vehicle model.
    * @param now The time of this computation.
