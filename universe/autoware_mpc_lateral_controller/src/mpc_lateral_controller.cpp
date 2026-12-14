@@ -20,8 +20,6 @@
 #include "autoware/mpc_lateral_controller/vehicle_model/vehicle_model_bicycle_dynamics.hpp"
 #include "autoware/mpc_lateral_controller/vehicle_model/vehicle_model_bicycle_kinematics.hpp"
 #include "autoware/mpc_lateral_controller/vehicle_model/vehicle_model_bicycle_kinematics_no_delay.hpp"
-#include "autoware_vehicle_info_utils/vehicle_info_utils.hpp"
-#include "tf2_ros/create_timer_ros.h"
 
 #include <tf2/utils.hpp>
 
@@ -40,159 +38,91 @@ namespace autoware::motion::control::mpc_lateral_controller
 {
 
 MpcLateralController::MpcLateralController(
-  autoware::agnocast_wrapper::Node & node,
-  std::shared_ptr<autoware::agnocast_wrapper::diagnostic_updater::Updater> diag_updater)
-: clock_(node.get_clock()), logger_(node.get_logger().get_child("lateral_controller"))
+  const MpcLateralControllerConfig & config, const LogWriter & writer)
+: writer_(writer)
 {
-  const auto dp_int = [&](const std::string & s) { return node.declare_parameter<int>(s); };
-  const auto dp_bool = [&](const std::string & s) { return node.declare_parameter<bool>(s); };
-  const auto dp_double = [&](const std::string & s) { return node.declare_parameter<double>(s); };
+  m_mpc = std::make_unique<MPC>();
+  m_mpc->setLogWriter(writer_);
+  m_mpc->m_ctrl_period = config.ctrl_period;
+  m_trajectory_filtering_param = config.trajectory_filtering;
 
-  diag_updater_ = diag_updater;
+  m_mpc->m_use_steer_prediction = config.use_steer_prediction;
+  m_mpc->m_param = config.mpc_param;
 
-  m_mpc = std::make_unique<MPC>(node);
+  m_stop_state_entry_ego_speed = config.stop_state_entry_ego_speed;
+  m_stop_state_entry_target_speed = config.stop_state_entry_target_speed;
+  m_converged_steer_rad = config.converged_steer_rad;
+  m_keep_steer_control_until_converged = config.keep_steer_control_until_converged;
+  m_new_traj_duration_time = config.new_traj_duration_time;
+  m_new_traj_end_dist = config.new_traj_end_dist;
+  m_mpc_converged_threshold_rps = config.mpc_converged_threshold_rps;
 
-  const auto ctrl_period = node.get_parameter("ctrl_period").as_double();
-  m_mpc->m_ctrl_period = ctrl_period;
+  m_mpc->m_steer_lim = config.steer_lim;
+  m_mpc->m_steer_rate_lim_map_by_curvature = config.steer_rate_lim_by_curvature;
+  m_mpc->m_steer_rate_lim_map_by_velocity = config.steer_rate_lim_by_velocity;
 
-  auto & p_filt = m_trajectory_filtering_param;
-  p_filt.enable_path_smoothing = dp_bool("enable_path_smoothing");
-  p_filt.path_filter_moving_ave_num = dp_int("path_filter_moving_ave_num");
-  p_filt.curvature_smoothing_num_traj = dp_int("curvature_smoothing_num_traj");
-  p_filt.curvature_smoothing_num_ref_steer = dp_int("curvature_smoothing_num_ref_steer");
-  p_filt.traj_resample_dist = dp_double("traj_resample_dist");
-  p_filt.extend_trajectory_for_end_yaw_control = dp_bool("extend_trajectory_for_end_yaw_control");
-
-  m_mpc->m_use_steer_prediction = dp_bool("use_steer_prediction");
-  m_mpc->m_param.steer_tau = dp_double("vehicle_model_steer_tau");
-
-  /* stop state parameters */
-  m_stop_state_entry_ego_speed = dp_double("stop_state_entry_ego_speed");
-  m_stop_state_entry_target_speed = dp_double("stop_state_entry_target_speed");
-  m_converged_steer_rad = dp_double("converged_steer_rad");
-  m_keep_steer_control_until_converged = dp_bool("keep_steer_control_until_converged");
-  m_new_traj_duration_time = dp_double("new_traj_duration_time");            // [s]
-  m_new_traj_end_dist = dp_double("new_traj_end_dist");                      // [m]
-  m_mpc_converged_threshold_rps = dp_double("mpc_converged_threshold_rps");  // [rad/s]
-
-  m_steering_direct_passthrough = dp_bool("steering_direct_passthrough");
-  m_mpc->m_steering_passthrough_timeout_s =
-    node.declare_parameter<double>("steering_passthrough_timeout", 0.5);
-  m_mpc->m_steering_passthrough_rate_limit_rad_s =
-    node.declare_parameter<double>("steering_passthrough_rate_limit_rad_s", 0.6);
-
-  /* mpc parameters */
-  const auto vehicle_info = autoware::vehicle_info_utils::VehicleInfoUtils(node).getVehicleInfo();
-  const double wheelbase = vehicle_info.wheel_base_m;
-  constexpr double deg2rad = static_cast<double>(M_PI) / 180.0;
-  m_mpc->m_steer_lim = vehicle_info.max_steer_angle_rad;
-
-  // steer rate limit depending on curvature
-  const auto steer_rate_lim_dps_list_by_curvature =
-    node.declare_parameter<std::vector<double>>("steer_rate_lim_dps_list_by_curvature");
-  const auto curvature_list_for_steer_rate_lim =
-    node.declare_parameter<std::vector<double>>("curvature_list_for_steer_rate_lim");
-  for (size_t i = 0; i < steer_rate_lim_dps_list_by_curvature.size(); ++i) {
-    m_mpc->m_steer_rate_lim_map_by_curvature.emplace_back(
-      curvature_list_for_steer_rate_lim.at(i),
-      steer_rate_lim_dps_list_by_curvature.at(i) * deg2rad);
+  auto vehicle_model_ptr = createVehicleModel(config, writer_);
+  if (!vehicle_model_ptr) {
+    AW_MPC_ERROR(writer_, "vehicle_model_type is undefined");
   }
-
-  // steer rate limit depending on velocity
-  const auto steer_rate_lim_dps_list_by_velocity =
-    node.declare_parameter<std::vector<double>>("steer_rate_lim_dps_list_by_velocity");
-  const auto velocity_list_for_steer_rate_lim =
-    node.declare_parameter<std::vector<double>>("velocity_list_for_steer_rate_lim");
-  for (size_t i = 0; i < steer_rate_lim_dps_list_by_velocity.size(); ++i) {
-    m_mpc->m_steer_rate_lim_map_by_velocity.emplace_back(
-      velocity_list_for_steer_rate_lim.at(i), steer_rate_lim_dps_list_by_velocity.at(i) * deg2rad);
-  }
-
-  /* vehicle model setup */
-  auto vehicle_model_ptr =
-    createVehicleModel(wheelbase, m_mpc->m_steer_lim, m_mpc->m_param.steer_tau, node);
   m_mpc->setVehicleModel(vehicle_model_ptr);
 
-  /* QP solver setup */
-  auto qpsolver_ptr = createQPSolverInterface(node);
+  auto qpsolver_ptr = createQPSolverInterface(config);
+  if (!qpsolver_ptr) {
+    AW_MPC_ERROR(writer_, "qp_solver_type is undefined");
+  }
   m_mpc->setQPSolver(qpsolver_ptr);
 
   /* delay compensation */
   {
-    const double delay_tmp = dp_double("input_delay");
-    const double delay_step = std::round(delay_tmp / m_mpc->m_ctrl_period);
+    const double delay_step = std::round(config.input_delay / m_mpc->m_ctrl_period);
     m_mpc->m_param.input_delay = delay_step * m_mpc->m_ctrl_period;
     m_mpc->m_input_buffer = std::deque<double>(static_cast<size_t>(delay_step), 0.0);
   }
 
   /* steering offset compensation */
-  {
-    enable_auto_steering_offset_removal_ =
-      dp_bool("steering_offset.enable_auto_steering_offset_removal");
-    m_steer_offset_max_update_th_ = dp_double("steering_offset.max_update_th");
-    if (enable_auto_steering_offset_removal_) {
-      const auto cutoff_hz = dp_double("steering_offset.steer_offset_filter_cutoff_hz");
-      lpf_steer_offset_ =
-        std::make_shared<Butterworth2dFilter>(ctrl_period, cutoff_hz, m_steering_offset_);
-    }
+  enable_auto_steering_offset_removal_ = config.enable_auto_steering_offset_removal;
+  m_steer_offset_max_update_th_ = config.steer_offset_max_update_th;
+  if (enable_auto_steering_offset_removal_) {
+    lpf_steer_offset_ = std::make_shared<Butterworth2dFilter>(
+      config.ctrl_period, config.steer_offset_filter_cutoff_hz, 0.0);
   }
 
-  /* initialize low-pass filter */
-  {
-    const double steering_lpf_cutoff_hz = dp_double("steering_lpf_cutoff_hz");
-    const double error_deriv_lpf_cutoff_hz = dp_double("error_deriv_lpf_cutoff_hz");
-    m_mpc->initializeLowPassFilters(steering_lpf_cutoff_hz, error_deriv_lpf_cutoff_hz);
-  }
+  m_mpc->initializeLowPassFilters(config.steering_lpf_cutoff_hz, config.error_deriv_lpf_cutoff_hz);
 
-  // ego nearest index search
-  const auto check_and_get_param = [&](const auto & param) {
-    return node.has_parameter(param) ? node.get_parameter(param).as_double() : dp_double(param);
-  };
-  m_ego_nearest_dist_threshold = check_and_get_param("ego_nearest_dist_threshold");
-  m_ego_nearest_yaw_threshold = check_and_get_param("ego_nearest_yaw_threshold");
+  m_ego_nearest_dist_threshold = config.ego_nearest_dist_threshold;
+  m_ego_nearest_yaw_threshold = config.ego_nearest_yaw_threshold;
   m_mpc->ego_nearest_dist_threshold = m_ego_nearest_dist_threshold;
   m_mpc->ego_nearest_yaw_threshold = m_ego_nearest_yaw_threshold;
 
-  m_mpc->m_use_delayed_initial_state = dp_bool("use_delayed_initial_state");
-
-  // trajectory_reference_mode is declared at controller_node level
-  // If not available, declare it with default value for standalone usage
-  const auto trajectory_reference_mode =
-    node.has_parameter("trajectory_reference_mode")
-      ? node.get_parameter("trajectory_reference_mode").as_string()
-      : node.declare_parameter<std::string>("trajectory_reference_mode", "spatial");
-
-  if (trajectory_reference_mode == "temporal") {
-    m_mpc->m_use_temporal_trajectory = true;
-  } else if (trajectory_reference_mode == "spatial") {
-    m_mpc->m_use_temporal_trajectory = false;
-  } else {
-    throw std::invalid_argument(
-      "Invalid trajectory_reference_mode. Expected \"spatial\" or \"temporal\".");
-  }
-  m_mpc->m_use_trajectory_steering_for_feedforward =
-    dp_bool("use_trajectory_steering_for_feedforward");
-
-  m_mpc->m_publish_debug_trajectories = dp_bool("publish_debug_trajectories");
-
-  m_pub_predicted_traj = node.create_publisher<Trajectory>("~/output/predicted_trajectory", 1);
-  m_pub_debug_values =
-    node.create_publisher<Float32MultiArrayStamped>("~/output/lateral_diagnostic", 1);
-  m_pub_steer_offset = node.create_publisher<Float32Stamped>("~/output/estimated_steer_offset", 1);
-
-  declareMPCparameters(node);
-
-  /* get parameter updates */
-  using std::placeholders::_1;
-  m_set_param_res =
-    node.add_on_set_parameters_callback(std::bind(&MpcLateralController::paramCallback, this, _1));
+  m_mpc->m_use_delayed_initial_state = config.use_delayed_initial_state;
+  m_mpc->m_use_temporal_trajectory = config.use_temporal_trajectory;
+  m_mpc->m_use_trajectory_steering_for_feedforward = config.use_trajectory_steering_for_feedforward;
+  m_mpc->m_publish_debug_trajectories = config.publish_debug_trajectories;
+  setSteeringPassthroughParam(config.steering_passthrough);
 
   m_mpc->initializeSteeringPredictor();
+}
 
-  m_mpc->setLogger(logger_);
-  m_mpc->setClock(clock_);
+void MpcLateralController::setSteeringPassthroughParam(const SteeringPassthroughParam & param)
+{
+  m_steering_passthrough = param;
+  m_mpc->m_steering_passthrough_timeout_s = param.timeout_s;
+  m_mpc->m_steering_passthrough_rate_limit_rad_s = param.rate_limit_rad_s;
+}
 
-  setupDiag();
+void MpcLateralController::setMpcParam(const MPCParam & param)
+{
+  m_mpc->m_param = param;
+
+  // The buffer holds one command per control period of the delay, so it is built again only
+  // when the given delay is not a whole number of control periods and has to be rounded.
+  const double delay_step = std::round(param.input_delay / m_mpc->m_ctrl_period);
+  const double delay = delay_step * m_mpc->m_ctrl_period;
+  if (param.input_delay != delay) {
+    m_mpc->m_param.input_delay = delay;
+    m_mpc->m_input_buffer = std::deque<double>(static_cast<size_t>(delay_step), 0.0);
+  }
 }
 
 MpcLateralController::~MpcLateralController()
@@ -200,80 +130,57 @@ MpcLateralController::~MpcLateralController()
 }
 
 std::shared_ptr<VehicleModelInterface> MpcLateralController::createVehicleModel(
-  const double wheelbase, const double steer_lim, const double steer_tau,
-  autoware::agnocast_wrapper::Node & node)
+  const MpcLateralControllerConfig & config, const LogWriter & writer)
 {
-  std::shared_ptr<VehicleModelInterface> vehicle_model_ptr;
+  const double wheelbase = config.wheelbase;
+  const double steer_lim = config.steer_lim;
 
-  const std::string vehicle_model_type = node.declare_parameter<std::string>("vehicle_model_type");
-
-  if (vehicle_model_type == "kinematics") {
-    vehicle_model_ptr = std::make_shared<KinematicsBicycleModel>(wheelbase, steer_lim, steer_tau);
-    return vehicle_model_ptr;
+  if (config.vehicle_model_type == "kinematics") {
+    return std::make_shared<KinematicsBicycleModel>(
+      wheelbase, steer_lim, config.mpc_param.steer_tau);
   }
 
-  if (vehicle_model_type == "kinematics_no_delay") {
-    vehicle_model_ptr = std::make_shared<KinematicsBicycleModelNoDelay>(wheelbase, steer_lim);
-    return vehicle_model_ptr;
+  if (config.vehicle_model_type == "kinematics_no_delay") {
+    return std::make_shared<KinematicsBicycleModelNoDelay>(wheelbase, steer_lim);
   }
 
-  if (vehicle_model_type == "dynamics") {
-    const double mass_fl = node.declare_parameter<double>("vehicle.mass_fl");
-    const double mass_fr = node.declare_parameter<double>("vehicle.mass_fr");
-    const double mass_rl = node.declare_parameter<double>("vehicle.mass_rl");
-    const double mass_rr = node.declare_parameter<double>("vehicle.mass_rr");
-    const double cf = node.declare_parameter<double>("vehicle.cf");
-    const double cr = node.declare_parameter<double>("vehicle.cr");
-
-    // vehicle_model_ptr is only assigned in ctor, so parameter value have to be passed at init time
-    vehicle_model_ptr =
-      std::make_shared<DynamicsBicycleModel>(wheelbase, mass_fl, mass_fr, mass_rl, mass_rr, cf, cr);
-    return vehicle_model_ptr;
+  if (config.vehicle_model_type == "dynamics") {
+    return std::make_shared<DynamicsBicycleModel>(
+      wheelbase, config.mass_fl, config.mass_fr, config.mass_rl, config.mass_rr, config.cf,
+      config.cr, writer);
   }
 
-  RCLCPP_ERROR(logger_, "vehicle_model_type is undefined");
-  return vehicle_model_ptr;
+  return nullptr;
 }
 
 std::shared_ptr<QPSolverInterface> MpcLateralController::createQPSolverInterface(
-  autoware::agnocast_wrapper::Node & node)
+  const MpcLateralControllerConfig & config)
 {
-  std::shared_ptr<QPSolverInterface> qpsolver_ptr;
-
-  const std::string qp_solver_type = node.declare_parameter<std::string>("qp_solver_type");
-
-  if (qp_solver_type == "unconstraint_fast") {
-    qpsolver_ptr = std::make_shared<QPSolverEigenLeastSquareLLT>();
-    return qpsolver_ptr;
+  if (config.qp_solver_type == "unconstraint_fast") {
+    return std::make_shared<QPSolverEigenLeastSquareLLT>();
   }
 
-  if (qp_solver_type == "osqp") {
-    qpsolver_ptr = std::make_shared<QPSolverOSQP>(logger_, clock_);
-    return qpsolver_ptr;
+  if (config.qp_solver_type == "osqp") {
+    return std::make_shared<QPSolverOSQP>();
   }
 
-  RCLCPP_ERROR(logger_, "qp_solver_type is undefined");
-  return qpsolver_ptr;
+  return nullptr;
 }
 
-void MpcLateralController::setStatus(diagnostic_updater::DiagnosticStatusWrapper & stat)
+tl::expected<trajectory_follower::LateralOutput, std::string> MpcLateralController::run(
+  const trajectory_follower::InputData & input_data, const rclcpp::Time & stamp)
 {
-  if (m_mpc_solved_status.result) {
-    stat.summary(diagnostic_msgs::msg::DiagnosticStatus::OK, "MPC succeeded.");
-  } else {
-    const std::string error_msg = "MPC failed due to " + m_mpc_solved_status.reason;
-    stat.summary(diagnostic_msgs::msg::DiagnosticStatus::ERROR, error_msg);
+  if (!isReady(input_data)) {
+    return tl::make_unexpected("MPC is not ready to run.");
   }
+  return runDetailed(input_data, stamp).output;
 }
 
-void MpcLateralController::setupDiag()
+MpcLateralControllerResult MpcLateralController::runDetailed(
+  trajectory_follower::InputData const & input_data, const rclcpp::Time & stamp)
 {
-  diag_updater_->add("MPC_solve_checker", [&](auto & stat) { setStatus(stat); });
-}
+  MpcLateralControllerResult result;
 
-trajectory_follower::LateralOutput MpcLateralController::run(
-  trajectory_follower::InputData const & input_data)
-{
   // set input data
   setTrajectory(input_data.current_trajectory, input_data.current_odometry);
 
@@ -284,7 +191,8 @@ trajectory_follower::LateralOutput MpcLateralController::run(
     if (!enable_auto_steering_offset_removal_) return 0.0;
     if (abs(m_steering_offset_target_ - m_steering_offset_filtered_) > 1e-4)
       return m_steering_offset_target_;
-    const double delta_offset = m_steering_offset_ - m_steering_offset_target_;
+    const double delta_offset =
+      static_cast<double>(input_data.steering_offset.data) - m_steering_offset_target_;
     const double delta_offset_clamped =
       std::clamp(delta_offset, -m_steer_offset_max_update_th_, m_steer_offset_max_update_th_);
     return m_steering_offset_target_ + delta_offset_clamped;
@@ -294,10 +202,6 @@ trajectory_follower::LateralOutput MpcLateralController::run(
                                   ? lpf_steer_offset_->filter(m_steering_offset_target_)
                                   : 0.0;
   m_current_steering.steering_tire_angle += static_cast<float>(m_steering_offset_filtered_);
-
-  Lateral ctrl_cmd;
-  Trajectory predicted_traj;
-  Float32MultiArrayStamped debug_values;
 
   const bool is_under_control = input_data.current_operation_mode.is_autoware_control_enabled &&
                                 input_data.current_operation_mode.mode ==
@@ -316,22 +220,19 @@ trajectory_follower::LateralOutput MpcLateralController::run(
              steering_availability_threshold;
     });
   const auto use_steering_direct_passthrough =
-    m_steering_direct_passthrough && trajectory_has_steering;
+    m_steering_passthrough.enabled && trajectory_has_steering;
 
-  trajectory_follower::LateralHorizon ctrl_cmd_horizon{};
-  const auto mpc_solved_status =
+  auto mpc_solved_status =
     use_steering_direct_passthrough
       ? m_mpc->calculateTrajectorySteeringPassthrough(
-          m_current_steering, m_current_kinematic_state, ctrl_cmd, predicted_traj, debug_values,
-          ctrl_cmd_horizon, input_data.trajectory_received_at)
-      : m_mpc->calculateMPC(
-          m_current_steering, m_current_kinematic_state, ctrl_cmd, predicted_traj, debug_values,
-          ctrl_cmd_horizon);
+          m_current_steering, m_current_kinematic_state, input_data.trajectory_received_at, stamp)
+      : m_mpc->calculateMPC(m_current_steering, m_current_kinematic_state, stamp);
+  Lateral ctrl_cmd = mpc_solved_status.ctrl_cmd;
 
   if (
     (m_mpc_solved_status.result == true && mpc_solved_status.result == false) ||
     (!mpc_solved_status.result && mpc_solved_status.reason != m_mpc_solved_status.reason)) {
-    RCLCPP_ERROR(logger_, "MPC failed due to %s", mpc_solved_status.reason.c_str());
+    AW_MPC_ERROR(writer_, "MPC failed due to {}", mpc_solved_status.reason);
   }
   m_mpc_solved_status = mpc_solved_status;  // for diagnostic updater
 
@@ -343,20 +244,25 @@ trajectory_follower::LateralOutput MpcLateralController::run(
   if (!mpc_solved_status.result || !is_under_control) {
     m_mpc->resetPrevResult(m_current_steering);
   } else {
-    setSteeringToHistory(ctrl_cmd);
+    setSteeringToHistory(ctrl_cmd, stamp);
   }
 
   ctrl_cmd.steering_tire_angle -= static_cast<float>(m_steering_offset_filtered_);
 
-  publishDebugValues(debug_values);
+  result.mpc = mpc_solved_status;
+  result.steering_offset.stamp = stamp;
+  result.steering_offset.data = static_cast<float>(m_steering_offset_filtered_);
 
   const auto createLateralOutput =
-    [this](
+    [this, &stamp, &result](
       const auto & cmd, const bool is_mpc_solved,
       const auto & cmd_horizon) -> trajectory_follower::LateralOutput {
     trajectory_follower::LateralOutput output;
-    output.control_cmd = createCtrlCmdMsg(cmd);
-    output.control_cmd_horizon = createCtrlCmdHorizonMsg(cmd_horizon);
+    output.control_cmd = createCtrlCmdMsg(cmd, stamp);
+    output.control_cmd_horizon = createCtrlCmdHorizonMsg(cmd_horizon, stamp);
+    // Read from result.mpc, not mpc_solved_status: the stopped and the failed branches below
+    // clear the predicted trajectory there before they build the output.
+    output.predicted_trajectory = result.mpc.predicted_trajectory;
     // To be sure current steering of the vehicle is desired steering angle, we need to check
     // following conditions.
     // 1. At the last loop, mpc should be solved because command should be optimized output.
@@ -370,20 +276,20 @@ trajectory_follower::LateralOutput MpcLateralController::run(
 
   if (isStoppedState()) {
     // Reset input buffer
-    debug_throttle("Stopped state detected, use previous control command");
-    predicted_traj.points.clear();
-    publishPredictedTraj(predicted_traj);
+    AW_MPC_DEBUG_THROTTLE(writer_, 5.0, "Stopped state detected, use previous control command");
+    result.mpc.predicted_trajectory.points.clear();
     for (auto & value : m_mpc->m_input_buffer) {
       value = m_ctrl_cmd_prev.steering_tire_angle;
     }
     // Use previous command value as previous raw steer command
     m_mpc->m_raw_steer_cmd_prev = m_ctrl_cmd_prev.steering_tire_angle;
-    return createLateralOutput(m_ctrl_cmd_prev, false, ctrl_cmd_horizon);
+    result.output = createLateralOutput(m_ctrl_cmd_prev, false, mpc_solved_status.ctrl_cmd_horizon);
+    return result;
   }
 
   if (!mpc_solved_status.result) {
-    debug_throttle("MPC is not solved, use stop control command");
-    predicted_traj.points.clear();
+    AW_MPC_DEBUG_THROTTLE(writer_, 5.0, "MPC is not solved, use stop control command");
+    result.mpc.predicted_trajectory.points.clear();
     ctrl_cmd = getStopControlCommand();
   }
 
@@ -394,8 +300,9 @@ trajectory_follower::LateralOutput MpcLateralController::run(
       static_cast<double>(ctrl_cmd.steering_tire_angle) + m_steering_offset_filtered_);
   }
   m_ctrl_cmd_prev = ctrl_cmd;
-  publishPredictedTraj(predicted_traj);
-  return createLateralOutput(ctrl_cmd, mpc_solved_status.result, ctrl_cmd_horizon);
+  result.output =
+    createLateralOutput(ctrl_cmd, mpc_solved_status.result, mpc_solved_status.ctrl_cmd_horizon);
+  return result;
 }
 
 bool MpcLateralController::isSteerConverged(const Lateral & cmd) const
@@ -403,7 +310,7 @@ bool MpcLateralController::isSteerConverged(const Lateral & cmd) const
   // wait for a while to propagate the trajectory shape to the output command when the trajectory
   // shape is changed.
   if (!m_has_received_first_trajectory || isTrajectoryShapeChanged()) {
-    RCLCPP_DEBUG(logger_, "trajectory shaped is changed");
+    AW_MPC_DEBUG(writer_, "trajectory shaped is changed");
     return false;
   }
 
@@ -421,15 +328,15 @@ bool MpcLateralController::isReady(const trajectory_follower::InputData & input_
   m_current_steering = input_data.current_steering;
 
   if (!m_mpc->hasVehicleModel()) {
-    info_throttle("MPC does not have a vehicle model");
+    AW_MPC_INFO_THROTTLE(writer_, 5.0, "MPC does not have a vehicle model");
     return false;
   }
   if (!m_mpc->hasQPSolver()) {
-    info_throttle("MPC does not have a QP solver");
+    AW_MPC_INFO_THROTTLE(writer_, 5.0, "MPC does not have a QP solver");
     return false;
   }
   if (m_mpc->m_reference_trajectory.empty()) {
-    info_throttle("trajectory size is zero.");
+    AW_MPC_INFO_THROTTLE(writer_, 5.0, "trajectory size is zero.");
     return false;
   }
 
@@ -442,12 +349,12 @@ void MpcLateralController::setTrajectory(
   m_current_trajectory = msg;
 
   if (msg.points.size() < 3) {
-    RCLCPP_DEBUG_THROTTLE(logger_, *clock_, 5000, "received path size is < 3, not enough.");
+    AW_MPC_DEBUG_THROTTLE(writer_, 5.0, "received path size is < 3, not enough.");
     return;
   }
 
   if (!isValidTrajectory(msg)) {
-    RCLCPP_ERROR_THROTTLE(logger_, *clock_, 5000, "Trajectory is invalid!! stop computing.");
+    AW_MPC_ERROR_THROTTLE(writer_, 5.0, "Trajectory is invalid!! stop computing.");
     return;
   }
 
@@ -455,7 +362,7 @@ void MpcLateralController::setTrajectory(
 
   // update trajectory buffer to check the trajectory shape change.
   m_trajectory_buffer.push_back(m_current_trajectory);
-  while (rclcpp::ok()) {
+  while (true) {
     const auto time_diff = rclcpp::Time(m_trajectory_buffer.back().header.stamp) -
                            rclcpp::Time(m_trajectory_buffer.front().header.stamp);
 
@@ -497,7 +404,7 @@ bool MpcLateralController::isStoppedState() const
 
   const auto latest_published_cmd = m_ctrl_cmd_prev;  // use prev_cmd as a latest published command
   if (m_keep_steer_control_until_converged && !isSteerConverged(latest_published_cmd)) {
-    debug_throttle("steering is not converged.");
+    AW_MPC_DEBUG_THROTTLE(writer_, 5.0, "steering is not converged.");
     return false;  // not stopState: keep control
   }
 
@@ -530,46 +437,29 @@ bool MpcLateralController::isStoppedState() const
   return std::fabs(target_vel) < m_stop_state_entry_target_speed;
 }
 
-Lateral MpcLateralController::createCtrlCmdMsg(const Lateral & ctrl_cmd)
+Lateral MpcLateralController::createCtrlCmdMsg(
+  const Lateral & ctrl_cmd, const builtin_interfaces::msg::Time & stamp)
 {
   auto out = ctrl_cmd;
-  out.stamp = clock_->now();
+  out.stamp = stamp;
   m_steer_cmd_prev = out.steering_tire_angle;
   return out;
 }
 
 LateralHorizon MpcLateralController::createCtrlCmdHorizonMsg(
-  const LateralHorizon & ctrl_cmd_horizon) const
+  const LateralHorizon & ctrl_cmd_horizon, const builtin_interfaces::msg::Time & stamp) const
 {
   auto out = ctrl_cmd_horizon;
-  const auto now = clock_->now();
   for (auto & cmd : out.controls) {
-    cmd.stamp = now;
+    cmd.stamp = stamp;
   }
   return out;
 }
 
-void MpcLateralController::publishPredictedTraj(Trajectory & predicted_traj) const
+void MpcLateralController::setSteeringToHistory(
+  const Lateral & steering, const rclcpp::Time & stamp)
 {
-  predicted_traj.header.stamp = clock_->now();
-  predicted_traj.header.frame_id = m_current_trajectory.header.frame_id;
-  m_pub_predicted_traj->publish(predicted_traj);
-}
-
-void MpcLateralController::publishDebugValues(Float32MultiArrayStamped & debug_values) const
-{
-  debug_values.stamp = clock_->now();
-  m_pub_debug_values->publish(debug_values);
-
-  Float32Stamped offset;
-  offset.stamp = clock_->now();
-  offset.data = static_cast<float>(m_steering_offset_filtered_);
-  m_pub_steer_offset->publish(offset);
-}
-
-void MpcLateralController::setSteeringToHistory(const Lateral & steering)
-{
-  const auto time = clock_->now();
+  const auto time = stamp;
   if (m_mpc_steering_history.empty()) {
     m_mpc_steering_history.emplace_back(steering, time);
     m_is_mpc_history_filled = false;
@@ -619,127 +509,6 @@ bool MpcLateralController::isMpcConverged()
     }
   }
   return (max_steering_value - min_steering_value) < m_mpc_converged_threshold_rps;
-}
-
-void MpcLateralController::declareMPCparameters(autoware::agnocast_wrapper::Node & node)
-{
-  m_mpc->m_param.prediction_horizon = node.declare_parameter<int>("mpc_prediction_horizon");
-  m_mpc->m_param.prediction_dt = node.declare_parameter<double>("mpc_prediction_dt");
-
-  const auto dp = [&](const auto & param) { return node.declare_parameter<double>(param); };
-
-  auto & nw = m_mpc->m_param.nominal_weight;
-  nw.lat_error = dp("mpc_weight_lat_error");
-  nw.heading_error = dp("mpc_weight_heading_error");
-  nw.heading_error_squared_vel = dp("mpc_weight_heading_error_squared_vel");
-  nw.steering_input = dp("mpc_weight_steering_input");
-  nw.steering_input_squared_vel = dp("mpc_weight_steering_input_squared_vel");
-  nw.lat_jerk = dp("mpc_weight_lat_jerk");
-  nw.steer_rate = dp("mpc_weight_steer_rate");
-  nw.steer_acc = dp("mpc_weight_steer_acc");
-  nw.terminal_lat_error = dp("mpc_weight_terminal_lat_error");
-  nw.terminal_heading_error = dp("mpc_weight_terminal_heading_error");
-
-  auto & lcw = m_mpc->m_param.low_curvature_weight;
-  lcw.lat_error = dp("mpc_low_curvature_weight_lat_error");
-  lcw.heading_error = dp("mpc_low_curvature_weight_heading_error");
-  lcw.heading_error_squared_vel = dp("mpc_low_curvature_weight_heading_error_squared_vel");
-  lcw.steering_input = dp("mpc_low_curvature_weight_steering_input");
-  lcw.steering_input_squared_vel = dp("mpc_low_curvature_weight_steering_input_squared_vel");
-  lcw.lat_jerk = dp("mpc_low_curvature_weight_lat_jerk");
-  lcw.steer_rate = dp("mpc_low_curvature_weight_steer_rate");
-  lcw.steer_acc = dp("mpc_low_curvature_weight_steer_acc");
-  m_mpc->m_param.low_curvature_thresh_curvature = dp("mpc_low_curvature_thresh_curvature");
-
-  m_mpc->m_param.zero_ff_steer_deg = dp("mpc_zero_ff_steer_deg");
-  m_mpc->m_param.acceleration_limit = dp("mpc_acceleration_limit");
-  m_mpc->m_param.velocity_time_constant = dp("mpc_velocity_time_constant");
-  m_mpc->m_param.min_prediction_length = dp("mpc_min_prediction_length");
-}
-
-rcl_interfaces::msg::SetParametersResult MpcLateralController::paramCallback(
-  const std::vector<rclcpp::Parameter> & parameters)
-{
-  rcl_interfaces::msg::SetParametersResult result;
-  result.successful = true;
-  result.reason = "success";
-
-  // strong exception safety wrt MPCParam
-  MPCParam param = m_mpc->m_param;
-
-  using MPCUtils::update_param;
-  try {
-    auto & nw = param.nominal_weight;
-    auto & lcw = param.low_curvature_weight;
-
-    update_param(parameters, "mpc_prediction_horizon", param.prediction_horizon);
-    update_param(parameters, "mpc_prediction_dt", param.prediction_dt);
-
-    const std::string ns_nw = "mpc_weight_";
-    update_param(parameters, ns_nw + "lat_error", nw.lat_error);
-    update_param(parameters, ns_nw + "heading_error", nw.heading_error);
-    update_param(parameters, ns_nw + "heading_error_squared_vel", nw.heading_error_squared_vel);
-    update_param(parameters, ns_nw + "steering_input", nw.steering_input);
-    update_param(parameters, ns_nw + "steering_input_squared_vel", nw.steering_input_squared_vel);
-    update_param(parameters, ns_nw + "lat_jerk", nw.lat_jerk);
-    update_param(parameters, ns_nw + "steer_rate", nw.steer_rate);
-    update_param(parameters, ns_nw + "steer_acc", nw.steer_acc);
-    update_param(parameters, ns_nw + "terminal_lat_error", nw.terminal_lat_error);
-    update_param(parameters, ns_nw + "terminal_heading_error", nw.terminal_heading_error);
-
-    const std::string ns_lcw = "mpc_low_curvature_weight_";
-    update_param(parameters, ns_lcw + "lat_error", lcw.lat_error);
-    update_param(parameters, ns_lcw + "heading_error", lcw.heading_error);
-    update_param(parameters, ns_lcw + "heading_error_squared_vel", lcw.heading_error_squared_vel);
-    update_param(parameters, ns_lcw + "steering_input", lcw.steering_input);
-    update_param(parameters, ns_lcw + "steering_input_squared_vel", lcw.steering_input_squared_vel);
-    update_param(parameters, ns_lcw + "lat_jerk", lcw.lat_jerk);
-    update_param(parameters, ns_lcw + "steer_rate", lcw.steer_rate);
-    update_param(parameters, ns_lcw + "steer_acc", lcw.steer_acc);
-
-    update_param(
-      parameters, "mpc_low_curvature_thresh_curvature", param.low_curvature_thresh_curvature);
-
-    update_param(parameters, "mpc_zero_ff_steer_deg", param.zero_ff_steer_deg);
-    update_param(parameters, "mpc_acceleration_limit", param.acceleration_limit);
-    update_param(parameters, "mpc_velocity_time_constant", param.velocity_time_constant);
-    update_param(parameters, "mpc_min_prediction_length", param.min_prediction_length);
-
-    bool steering_direct_passthrough = m_steering_direct_passthrough;
-    update_param(parameters, "steering_direct_passthrough", steering_direct_passthrough);
-    double passthrough_timeout = m_mpc->m_steering_passthrough_timeout_s;
-    double passthrough_rate_limit = m_mpc->m_steering_passthrough_rate_limit_rad_s;
-    update_param(parameters, "steering_passthrough_timeout", passthrough_timeout);
-    update_param(parameters, "steering_passthrough_rate_limit_rad_s", passthrough_rate_limit);
-    if (
-      steering_direct_passthrough &&
-      (!std::isfinite(passthrough_timeout) || passthrough_timeout <= 0.0 ||
-       !std::isfinite(passthrough_rate_limit) || passthrough_rate_limit <= 0.0)) {
-      result.successful = false;
-      result.reason = "steering passthrough timeout and rate limit must be positive and finite";
-      return result;
-    }
-
-    // initialize input buffer
-    update_param(parameters, "input_delay", param.input_delay);
-    const double delay_step = std::round(param.input_delay / m_mpc->m_ctrl_period);
-    const double delay = delay_step * m_mpc->m_ctrl_period;
-    if (param.input_delay != delay) {
-      param.input_delay = delay;
-      m_mpc->m_input_buffer = std::deque<double>(static_cast<size_t>(delay_step), 0.0);
-    }
-
-    // transaction succeeds, now assign values
-    m_mpc->m_param = param;
-    m_steering_direct_passthrough = steering_direct_passthrough;
-    m_mpc->m_steering_passthrough_timeout_s = passthrough_timeout;
-    m_mpc->m_steering_passthrough_rate_limit_rad_s = passthrough_rate_limit;
-  } catch (const rclcpp::exceptions::InvalidParameterTypeException & e) {
-    result.successful = false;
-    result.reason = e.what();
-  }
-
-  return result;
 }
 
 bool MpcLateralController::isTrajectoryShapeChanged() const
