@@ -26,9 +26,8 @@
 
 namespace autoware::motion::control::pid_longitudinal_controller
 {
-namespace
-{
-PidLongitudinalControllerConfig create_config(autoware::agnocast_wrapper::Node & node)
+PidLongitudinalControllerConfig PidLongitudinalControllerNode::createConfig(
+  autoware::agnocast_wrapper::Node & node)
 {
   PidLongitudinalControllerConfig config{};
 
@@ -217,6 +216,8 @@ PidLongitudinalControllerConfig create_config(autoware::agnocast_wrapper::Node &
   return config;
 }
 
+namespace
+{
 void publish_processing_time(
   const AUTOWARE_PUBLISHER_PTR(autoware_internal_debug_msgs::msg::Float64Stamped) & publisher,
   autoware_utils::StopWatch<std::chrono::milliseconds> & stop_watch, rclcpp::Clock & clock)
@@ -234,7 +235,7 @@ PidLongitudinalControllerNode::PidLongitudinalControllerNode(
 : node_parameters_(node.get_node_parameters_interface()),
   clock_(node.get_clock()),
   logger_(node.get_logger().get_child("longitudinal_controller")),
-  config(create_config(node)),
+  config(createConfig(node)),
   controller_(config)
 {
   using std::placeholders::_1;
