@@ -595,6 +595,32 @@ TEST(MpcLateralControllerTest, KinematicsNoDelayModelSteersAnArcAtTheAngleTheRad
   EXPECT_NEAR(command, angle_holding_the_circle, arc_relative_tolerance * angle_holding_the_circle);
 }
 
+TEST(MpcLateralControllerTest, UpdatedDelayMatchesTheSameDelayAtConstruction)
+{
+  auto config = make_default_config();
+  config.input_delay = 0.17;
+  config.use_steer_prediction = true;
+  MpcLateralController updated(config, no_log);
+  auto param = updated.mpcParam();
+  param.input_delay = 3 * ctrl_period;
+  updated.setMpcParam(param);
+
+  config.input_delay = param.input_delay;
+  MpcLateralController reference(config, no_log);
+  auto clock = CycleClock().first_at(0.0).every(ctrl_period);
+  const auto input = Input().following(left_curve_path()).planned_at(3.0).driving_at(3.0);
+  for (int i = 0; i < 12; ++i) {
+    const auto stamp = at(clock.next_cycle());
+    const auto actual = updated.runDetailed(input, stamp);
+    const auto expected = reference.runDetailed(input, stamp);
+    ASSERT_TRUE(actual.mpc.result);
+    ASSERT_TRUE(expected.mpc.result);
+    EXPECT_FLOAT_EQ(
+      actual.output.control_cmd.steering_tire_angle,
+      expected.output.control_cmd.steering_tire_angle);
+  }
+}
+
 /// use_steer_prediction selects where the optimisation gets its initial angle. One source
 /// is the measurement. The other is an estimate derived from the commands already issued.
 /// The measured angle here is away from zero, and the commands issued along a straight path

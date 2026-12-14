@@ -31,8 +31,10 @@
 #include "tf2_geometry_msgs/tf2_geometry_msgs.hpp"
 
 #include <deque>
+#include <limits>
 #include <memory>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -214,6 +216,46 @@ protected:
 
   void TearDown() override { rclcpp::shutdown(); }
 };  // class MPCTest
+
+TEST_F(MPCTest, InputDelayHistoryFollowsTheRoundedSampleCount)
+{
+  MPC mpc;
+  mpc.m_ctrl_period = ctrl_period;
+  param.input_delay = 0.17;
+  mpc.setParameters(param);
+  ASSERT_EQ(mpc.m_input_buffer.size(), 6u);
+  EXPECT_DOUBLE_EQ(mpc.m_param.input_delay, 6 * ctrl_period);
+
+  mpc.m_input_buffer.back() = 0.1;
+  param.input_delay = 0.175;
+  mpc.setParameters(param);
+  ASSERT_EQ(mpc.m_input_buffer.size(), 6u);
+  EXPECT_DOUBLE_EQ(mpc.m_input_buffer.back(), 0.1);
+
+  param.input_delay = 3 * ctrl_period;
+  mpc.setParameters(param);
+  EXPECT_EQ(mpc.m_input_buffer, std::deque<double>(3, 0.0));
+
+  param.input_delay = 0.0;
+  mpc.setParameters(param);
+  EXPECT_TRUE(mpc.m_input_buffer.empty());
+}
+
+TEST_F(MPCTest, RejectsInvalidDelayAndPeriodBeforeUpdatingHistory)
+{
+  MPC mpc;
+  mpc.m_ctrl_period = ctrl_period;
+  param.input_delay = 3 * ctrl_period;
+  mpc.setParameters(param);
+
+  param.input_delay = -ctrl_period;
+  EXPECT_THROW(mpc.setParameters(param), std::invalid_argument);
+  param.input_delay = 0.0;
+  mpc.m_ctrl_period = std::numeric_limits<double>::infinity();
+  EXPECT_THROW(mpc.setParameters(param), std::invalid_argument);
+  EXPECT_DOUBLE_EQ(mpc.m_param.input_delay, 3 * ctrl_period);
+  EXPECT_EQ(mpc.m_input_buffer.size(), 3u);
+}
 
 /* cppcheck-suppress syntaxError */
 TEST_F(MPCTest, InitializeAndCalculate)

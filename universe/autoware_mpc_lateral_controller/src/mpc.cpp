@@ -28,6 +28,7 @@
 #include <deque>
 #include <iostream>
 #include <limits>
+#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
@@ -151,6 +152,29 @@ void setHeader(
 }
 
 }  // namespace
+
+void MPC::setParameters(const MPCParam & param)
+{
+  if (!std::isfinite(m_ctrl_period) || m_ctrl_period <= 0.0) {
+    throw std::invalid_argument("MPC control period must be positive and finite");
+  }
+  const double steps = std::round(param.input_delay / m_ctrl_period);
+  if (
+    param.input_delay < 0.0 || !std::isfinite(steps) ||
+    steps >= static_cast<double>(m_input_buffer.max_size())) {
+    throw std::invalid_argument("Invalid MPC input delay");
+  }
+
+  const auto count = static_cast<size_t>(steps);
+  const bool reset_history = !m_steering_predictor || count != m_input_buffer.size();
+  m_param = param;
+  m_param.input_delay = steps * m_ctrl_period;
+  if (reset_history) {
+    // The predictor timestamps commands using the same delay as the compensation buffer.
+    m_input_buffer.assign(count, 0.0);
+    initializeSteeringPredictor();
+  }
+}
 
 MpcResult MPC::calculateMPC(
   const SteeringReport & current_steer, const Odometry & current_kinematics,

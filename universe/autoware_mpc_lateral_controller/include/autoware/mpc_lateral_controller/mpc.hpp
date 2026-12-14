@@ -573,6 +573,10 @@ public:
     m_qpsolver_ptr = qpsolver_ptr;
   }
 
+  /// Apply the MPC parameters after setting m_ctrl_period. Preserve the command history
+  /// when the effective delay stays the same.
+  void setParameters(const MPCParam & param);
+
   /**
    * @brief Initialize the steering predictor for this MPC.
    */
