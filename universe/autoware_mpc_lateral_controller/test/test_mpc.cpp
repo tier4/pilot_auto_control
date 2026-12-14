@@ -31,8 +31,10 @@
 #include "tf2_geometry_msgs/tf2_geometry_msgs.hpp"
 
 #include <deque>
+#include <limits>
 #include <memory>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -214,6 +216,68 @@ protected:
 
   void TearDown() override { rclcpp::shutdown(); }
 };  // class MPCTest
+
+TEST_F(MPCTest, InputDelayHistoryFollowsTheRoundedSampleCount)
+{
+  MPC mpc;
+  mpc.m_ctrl_period = ctrl_period;
+  param.input_delay = 0.17;
+  mpc.setParameters(param);
+  ASSERT_EQ(mpc.m_input_buffer.size(), 6u);
+  EXPECT_DOUBLE_EQ(mpc.m_param.input_delay, 6 * ctrl_period);
+
+  const std::deque<double> history{0.01, 0.02, 0.03, 0.04, 0.05, 0.06};
+  mpc.m_input_buffer = history;
+  param.input_delay = 0.175;
+  mpc.setParameters(param);
+  EXPECT_EQ(mpc.m_input_buffer, history);
+
+  param.input_delay = 3 * ctrl_period;
+  mpc.setParameters(param);
+  EXPECT_EQ(mpc.m_input_buffer, std::deque<double>({0.04, 0.05, 0.06}));
+
+  param.input_delay = 5 * ctrl_period;
+  mpc.setParameters(param);
+  EXPECT_EQ(mpc.m_input_buffer, std::deque<double>({0.04, 0.04, 0.04, 0.05, 0.06}));
+
+  param.input_delay = 0.0;
+  mpc.setParameters(param);
+  EXPECT_TRUE(mpc.m_input_buffer.empty());
+}
+
+TEST_F(MPCTest, EnablingDelayUsesTheLatestCommandFromZeroDelayOperation)
+{
+  nav_msgs::msg::Odometry odom;
+  auto mpc = makeTemporalPassthroughMPC(odom);
+  auto settings = mpc->m_param;
+  settings.input_delay = 0.0;
+  mpc->setParameters(settings);
+  const rclcpp::Time now(1, 0, RCL_ROS_TIME);
+  const auto result = mpc->calculateTrajectorySteeringPassthrough(neutral_steer, odom, now, now);
+  ASSERT_TRUE(result.result);
+  ASSERT_GT(result.ctrl_cmd.steering_tire_angle, 0.0f);
+  ASSERT_TRUE(mpc->m_input_buffer.empty());
+
+  settings.input_delay = 2 * ctrl_period;
+  mpc->setParameters(settings);
+  EXPECT_EQ(mpc->m_input_buffer, std::deque<double>(2, result.ctrl_cmd.steering_tire_angle));
+}
+
+TEST_F(MPCTest, RejectsInvalidDelayAndPeriodBeforeUpdatingHistory)
+{
+  MPC mpc;
+  mpc.m_ctrl_period = ctrl_period;
+  param.input_delay = 3 * ctrl_period;
+  mpc.setParameters(param);
+
+  param.input_delay = -ctrl_period;
+  EXPECT_THROW(mpc.setParameters(param), std::invalid_argument);
+  param.input_delay = 0.0;
+  mpc.m_ctrl_period = std::numeric_limits<double>::infinity();
+  EXPECT_THROW(mpc.setParameters(param), std::invalid_argument);
+  EXPECT_DOUBLE_EQ(mpc.m_param.input_delay, 3 * ctrl_period);
+  EXPECT_EQ(mpc.m_input_buffer.size(), 3u);
+}
 
 /* cppcheck-suppress syntaxError */
 TEST_F(MPCTest, InitializeAndCalculate)
