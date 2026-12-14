@@ -137,8 +137,8 @@ class MpcLateralController : public trajectory_follower::LateralControllerInterf
 public:
   /// \param writer Where the controller reports what it meets. It has to outlive this
   /// object.
-  /// @throws std::invalid_argument if config.ctrl_period is nonpositive or nonfinite, or
-  /// config.input_delay is negative, nonfinite or too large for the compensation buffer.
+  /// @throws std::invalid_argument if config.ctrl_period or config.input_delay is not finite,
+  /// the period is zero or negative, or the delay is negative or too large for the buffer.
   MpcLateralController(const MpcLateralControllerConfig & config, const LogWriter & writer);
   ~MpcLateralController() override;
 
@@ -147,8 +147,8 @@ public:
   const MPCParam & mpcParam() const { return m_mpc->m_param; }
 
   /// Update the optimisation parameters without resetting the steering estimate.
-  /// @throws std::invalid_argument if param.input_delay is negative, nonfinite or too
-  /// large for the compensation buffer.
+  /// @throws std::invalid_argument if param.input_delay is not finite, is negative or
+  /// exceeds the capacity of the compensation buffer.
   void setMpcParam(const MPCParam & param);
 
   /// The steering passthrough settings, which the node layer lets a caller change while the

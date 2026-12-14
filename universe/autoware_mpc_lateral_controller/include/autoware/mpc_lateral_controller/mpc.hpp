@@ -575,8 +575,8 @@ public:
 
   /// Apply the MPC parameters after setting m_ctrl_period. Preserve the command history
   /// when the effective delay stays the same.
-  /// @throws std::invalid_argument if the period is nonpositive or nonfinite, or if the
-  /// delay is negative, nonfinite or too large for the compensation buffer.
+  /// @throws std::invalid_argument if the period or delay is not finite, the period is
+  /// zero or negative, or the delay is negative or too large for the compensation buffer.
   void setParameters(const MPCParam & param);
 
   /**
