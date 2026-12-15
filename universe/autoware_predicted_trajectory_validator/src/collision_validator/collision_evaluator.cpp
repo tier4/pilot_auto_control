@@ -489,13 +489,11 @@ std::optional<size_t> find_first_collision(
 
 EgoSweep::EgoSweep(
   detail::TimeTrajectory times_in, detail::PoseTrajectory poses_in,
-  const detail::FootprintTrajectory & footprints, std::vector<bool> stopped_in,
-  const bool forward_in)
+  const detail::FootprintTrajectory & footprints, std::vector<bool> stopped_in)
 : times(std::move(times_in)),
   poses(std::move(poses_in)),
   stopped(std::move(stopped_in)),
-  trajectory(times, poses, footprints),
-  forward(forward_in)
+  trajectory(times, poses, footprints)
 {
   polygons.reserve(times.size());
   for (size_t k = 0; k < times.size(); ++k) {
@@ -528,6 +526,14 @@ using detail::PoseTrajectory;
 using detail::TIME_INDEX_EPSILON;
 using detail::TimeTrajectory;
 using detail::TrajectoryData;
+
+bool is_moving_forward(const geometry_msgs::msg::Pose & from, const geometry_msgs::msg::Pose & to)
+{
+  const double yaw = autoware_utils_geometry::get_rpy(to).z;
+  const double dx = to.position.x - from.position.x;
+  const double dy = to.position.y - from.position.y;
+  return dx * std::cos(yaw) + dy * std::sin(yaw) >= 0.0;
+}
 
 uint8_t most_probable_label(const autoware_perception_msgs::msg::PredictedObject & object)
 {
@@ -667,11 +673,8 @@ public:
   SweepsWithBraking(
     const CollisionEvaluator & evaluator,
     const autoware_planning_msgs::msg::Trajectory & predicted_trajectory,
-    const nav_msgs::msg::Odometry & odom, const vehicle_info_utils::VehicleInfo & vehicle_info)
-  : evaluator_(evaluator),
-    predicted_trajectory_(predicted_trajectory),
-    odom_(odom),
-    vehicle_info_(vehicle_info)
+    const vehicle_info_utils::VehicleInfo & vehicle_info)
+  : evaluator_(evaluator), predicted_trajectory_(predicted_trajectory), vehicle_info_(vehicle_info)
   {
   }
 
@@ -680,7 +683,7 @@ public:
     auto & sweep = sweeps_.at(level - 1);
     if (!sweep) {
       sweep.emplace(evaluator_.build_ego_sweep(
-        predicted_trajectory_, odom_, vehicle_info_,
+        predicted_trajectory_, vehicle_info_,
         BrakingParam{
           evaluator_.param_.reaction_times.at(level - 1), evaluator_.param_.braking_deceleration}));
     }
@@ -704,7 +707,6 @@ public:
 private:
   const CollisionEvaluator & evaluator_;
   const autoware_planning_msgs::msg::Trajectory & predicted_trajectory_;
-  const nav_msgs::msg::Odometry & odom_;
   const vehicle_info_utils::VehicleInfo & vehicle_info_;
   mutable std::array<std::optional<EgoSweep>, 3> sweeps_;
   mutable std::array<std::optional<double>, 3> stop_times_;
@@ -721,7 +723,7 @@ void CollisionEvaluator::update_parameters(const CollisionEvaluatorParam & param
 
 EgoSweep CollisionEvaluator::build_ego_sweep(
   const autoware_planning_msgs::msg::Trajectory & predicted_trajectory,
-  const nav_msgs::msg::Odometry & odom, const vehicle_info_utils::VehicleInfo & vehicle_info,
+  const vehicle_info_utils::VehicleInfo & vehicle_info,
   const std::optional<BrakingParam> & braking) const
 {
   // Ego: resample the predicted trajectory at t_k = k * dt up to min(max_time, last point).
@@ -768,8 +770,7 @@ EgoSweep CollisionEvaluator::build_ego_sweep(
     vehicle_info.max_lateral_offset_m, -vehicle_info.min_lateral_offset_m};
   const auto ego_footprints = detail::compute_footprint_trajectory(ego_poses, ego_dimensions);
   return EgoSweep(
-    std::move(ego_times), std::move(ego_poses), ego_footprints, std::move(ego_stopped),
-    odom.twist.twist.linear.x >= 0.0);
+    std::move(ego_times), std::move(ego_poses), ego_footprints, std::move(ego_stopped));
 }
 
 TrajectoryData CollisionEvaluator::make_object_trajectory(
@@ -808,8 +809,9 @@ CollisionCandidate CollisionEvaluator::evaluate_object(
   const auto hit_point = object_hit_point(
     ego_sweep.polygons[k], object_trajectory.get_or_compute_convex(step->test_index_range));
   if (
-    compute_cos_collision(ego_sweep.poses[k], ego_sweep.forward, hit_point) <
-    param_.cos_threshold) {
+    compute_cos_collision(
+      ego_sweep.poses[k], is_moving_forward(ego_sweep.poses[k - 1], ego_sweep.poses[k]),
+      hit_point) < param_.cos_threshold) {
     return candidate;
   }
   std::optional<bool> reaches_ego_now;
@@ -858,7 +860,7 @@ void CollisionEvaluator::evaluate_points(
 
 std::vector<CollisionCandidate> CollisionEvaluator::evaluate(
   const autoware_planning_msgs::msg::Trajectory & predicted_trajectory,
-  const nav_msgs::msg::Odometry & odom, const vehicle_info_utils::VehicleInfo & vehicle_info,
+  const vehicle_info_utils::VehicleInfo & vehicle_info,
   const autoware_perception_msgs::msg::PredictedObjects::ConstSharedPtr & objects,
   const std::shared_ptr<const PointCloudClusters> & point_clusters) const
 {
@@ -867,9 +869,9 @@ std::vector<CollisionCandidate> CollisionEvaluator::evaluate(
     return candidates;
   }
 
-  const EgoSweep ego_sweep = build_ego_sweep(predicted_trajectory, odom, vehicle_info);
+  const EgoSweep ego_sweep = build_ego_sweep(predicted_trajectory, vehicle_info);
   const Polygon2d & ego_now = ego_sweep.now();
-  SweepsWithBraking braked_sweeps(*this, predicted_trajectory, odom, vehicle_info);
+  SweepsWithBraking braked_sweeps(*this, predicted_trajectory, vehicle_info);
 
   // Objects: closest first, enabled labels only, not touching the current footprint, at most
   // n_eval_object.
