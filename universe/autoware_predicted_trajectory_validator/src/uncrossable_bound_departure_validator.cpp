@@ -20,6 +20,7 @@
 
 #include <iterator>
 #include <memory>
+#include <stdexcept>
 #include <utility>
 #include <vector>
 
@@ -57,26 +58,32 @@ void UncrossableBoundDepartureValidator::validate(
     result.is_valid = true;
   } else {
     if (!checker_) {
-      checker_ = std::make_unique<boundary_departure_checker::UncrossableBoundaryChecker>(
-        lanelet_map, params_, vehicle_info);
+      checker_ = create_checker(lanelet_map, params_, vehicle_info);
     }
 
-    auto status =
-      checker_->update_departure_status(predicted_trajectory.points, ego_state, hysteresis_state_);
+    if (!checker_) {
+      // The parameters are invalid, so the trajectory cannot be checked and is marked invalid.
+      result.is_valid = false;
+    } else {
+      auto status = checker_->update_departure_status(
+        predicted_trajectory.points, ego_state, hysteresis_state_);
 
-    result.is_valid = status.status != boundary_departure_checker::DepartureType::CRITICAL;
+      result.is_valid = status.status != boundary_departure_checker::DepartureType::CRITICAL;
 
-    if (!result.is_valid) {
-      std::move(
-        status.debug_markers.markers.begin(), status.debug_markers.markers.end(),
-        std::back_inserter(debug_markers.markers));
+      if (!result.is_valid) {
+        std::move(
+          status.debug_markers.markers.begin(), status.debug_markers.markers.end(),
+          std::back_inserter(debug_markers.markers));
+      }
     }
   }
 
   if (enable_warning_) {
     if (!warning_checker_) {
-      warning_checker_ = std::make_unique<boundary_departure_checker::UncrossableBoundaryChecker>(
-        lanelet_map, warning_params_, vehicle_info);
+      warning_checker_ = create_checker(lanelet_map, warning_params_, vehicle_info);
+    }
+    if (!warning_checker_) {
+      return;
     }
     warning_checker_->update_departure_status(
       predicted_trajectory.points, ego_state, warning_hysteresis_state_);
@@ -93,6 +100,23 @@ void UncrossableBoundDepartureValidator::validate(
       }
     });
     hazard_sources.departure = std::move(departure);
+  }
+}
+
+std::unique_ptr<boundary_departure_checker::UncrossableBoundaryChecker>
+UncrossableBoundDepartureValidator::create_checker(
+  const lanelet::LaneletMapPtr & lanelet_map,
+  const boundary_departure_checker::UncrossableBoundaryDepartureParam & params,
+  const vehicle_info_utils::VehicleInfo & vehicle_info)
+{
+  try {
+    return std::make_unique<boundary_departure_checker::UncrossableBoundaryChecker>(
+      lanelet_map, params, vehicle_info);
+  } catch (const std::invalid_argument & e) {
+    RCLCPP_ERROR_THROTTLE(
+      logger_, steady_clock_, 5000, "boundary departure checker rejected the parameters: %s",
+      e.what());
+    return nullptr;
   }
 }
 

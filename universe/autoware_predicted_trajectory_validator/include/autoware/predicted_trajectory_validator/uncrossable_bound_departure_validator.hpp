@@ -33,6 +33,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <stdexcept>
 
 namespace autoware::predicted_trajectory_validator
 {
@@ -80,6 +81,11 @@ public:
       params.uncrossable_bound_departure_validator.enable_developer_marker;
     params_.boundary_types_to_detect = params.uncrossable_bound_departure_validator.boundary_types;
     const auto & p = params.uncrossable_bound_departure_validator;
+    params_.low_boundary.height_threshold_m = p.low_boundary.height_threshold_m;
+    params_.low_boundary.footprint_offset.front_m = p.low_boundary.footprint_offset.front_m;
+    params_.low_boundary.footprint_offset.rear_m = p.low_boundary.footprint_offset.rear_m;
+    params_.low_boundary.footprint_offset.left_m = p.low_boundary.footprint_offset.left_m;
+    params_.low_boundary.footprint_offset.right_m = p.low_boundary.footprint_offset.right_m;
     enable_warning_ = p.enable_warning;
     warning_params_ = params_;
     warning_params_.critical_departure_lateral_th_m = p.warning_lateral_th_m;
@@ -88,17 +94,28 @@ public:
     warning_params_.on_time_buffer_s = p.warning_on_time_buffer_s;
     warning_params_.off_time_buffer_s = p.warning_off_time_buffer_s;
     departure_risk_level_ = static_cast<uint8_t>(p.departure_risk_level);
+    // A checker rejects an invalid low_boundary offset. The checker is then removed, and validate()
+    // tries to create it again, logs the error, and marks the trajectory as invalid.
     if (checker_) {
-      checker_->update_parameters(params_);
+      try {
+        checker_->update_parameters(params_);
+      } catch (const std::invalid_argument &) {
+        checker_.reset();
+      }
     }
     if (warning_checker_) {
-      warning_checker_->update_parameters(warning_params_);
+      try {
+        warning_checker_->update_parameters(warning_params_);
+      } catch (const std::invalid_argument &) {
+        warning_checker_.reset();
+      }
     }
   }
 
   /**
    * @brief Validate the predicted trajectory against uncrossable boundaries.
-   * @param result is_valid is left untouched when the predicted trajectory has less than 2 points
+   * @param result is_valid is left untouched when the predicted trajectory has less than 2 points,
+   *   and is false when the checker rejects the low_boundary offset
    * @param hazard_sources departure positions of the warning checker's hysteresis are written to
    *   its departure field when the check ran and the departure warning is enabled; left untouched
    *   when the predicted trajectory has less than 2 points
@@ -110,8 +127,19 @@ public:
     visualization_msgs::msg::MarkerArray & debug_markers, HazardWarningSources & hazard_sources);
 
 private:
+  /**
+   * @brief Create a boundary departure checker.
+   * @return the checker, or nullptr with a throttled error log if the checker rejects the
+   *   low_boundary offset
+   */
+  std::unique_ptr<boundary_departure_checker::UncrossableBoundaryChecker> create_checker(
+    const lanelet::LaneletMapPtr & lanelet_map,
+    const boundary_departure_checker::UncrossableBoundaryDepartureParam & params,
+    const vehicle_info_utils::VehicleInfo & vehicle_info);
+
   bool enable_{true};
   rclcpp::Logger logger_;
+  rclcpp::Clock steady_clock_{RCL_STEADY_TIME};
   boundary_departure_checker::UncrossableBoundaryDepartureParam params_;
   std::unique_ptr<boundary_departure_checker::UncrossableBoundaryChecker> checker_;
   boundary_departure_checker::HysteresisState hysteresis_state_;
