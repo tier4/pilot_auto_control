@@ -105,12 +105,7 @@ Return LateralOutput which contains the following to the controller node
 - `autoware_control_msgs/Lateral`
 - LateralSyncData
   - steer angle convergence
-
-Publish the following messages.
-
-| Name                            | Type                               | Description                                                                                                                                                                |
-| ------------------------------- | ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `~/output/predicted_trajectory` | autoware_planning_msgs::Trajectory | Predicted trajectory calculated by MPC. The trajectory size will be empty when the controller is in an emergency such as too large deviation from the planning trajectory. |
+- `autoware_planning_msgs/Trajectory`: predicted trajectory calculated by MPC. The trajectory size will be empty when the controller is in an emergency such as too large deviation from the planning trajectory. The controller node publishes it on `~/output/predicted_trajectory`.
 
 ### MPC class
 
@@ -173,6 +168,41 @@ Defined in the `steering_offset` namespace. This logic is designed as simple as 
 | Name                       | Type    | Description                                                                       | Default value |
 | :------------------------- | :------ | :-------------------------------------------------------------------------------- | :------------ |
 | publish_debug_trajectories | boolean | publish predicted trajectory and resampled reference trajectory for debug purpose | true          |
+
+When `trajectory_reference_mode` is `temporal`, the `~/debug/nearest_info` topic and the
+diagnostic message additionally contain the following fields, which describe how the current
+nearest time on the trajectory was determined:
+
+| Name                      | Description                                                              |
+| :------------------------ | :----------------------------------------------------------------------- |
+| temporal_predicted_time   | nearest time predicted from the previous nearest time and control period |
+| temporal_observed_time    | nearest time observed from the current ego pose, if found                |
+| temporal_fused_time       | nearest time actually used, fusing the predicted and observed times      |
+| temporal_observation_used | whether an observed nearest time was found and used (1.0) or not (0.0)   |
+| temporal_window_min       | lower bound of the time window used to search for the observed time      |
+| temporal_window_max       | upper bound of the time window used to search for the observed time      |
+
+The `~/output/lateral_diagnostic` topic carries the following values at the end of its array.
+The first four are written only when `vehicle_model_type` is `dynamics`. The other vehicle
+models leave them at zero.
+
+| Index | Description                                          |
+| :---- | :--------------------------------------------------- |
+| 27    | lateral error derivative, before the low pass filter |
+| 28    | yaw error derivative, before the low pass filter     |
+| 29    | lateral error derivative                             |
+| 30    | yaw error derivative                                 |
+| 31    | wall time the call of the QP solver took [ms]        |
+
+When `steering_direct_passthrough` issues the steering of a temporal trajectory, the MPC-only
+entries 16 to 31 are NaN, and the following passthrough values follow them:
+
+| Index | Description                                            |
+| :---- | :----------------------------------------------------- |
+| 32    | time since the trajectory was received [s]             |
+| 33    | index of the trajectory point whose steering is issued |
+| 34    | relative time of that trajectory point [s]             |
+| 35    | issued steering after the passthrough rate limit [rad] |
 
 ### How to tune MPC parameters
 

@@ -18,6 +18,7 @@
 #include "rclcpp/time.hpp"
 
 #include "autoware_adapi_v1_msgs/msg/operation_mode_state.hpp"
+#include "autoware_internal_debug_msgs/msg/float32_stamped.hpp"
 #include "autoware_planning_msgs/msg/trajectory.hpp"
 #include "autoware_vehicle_msgs/msg/steering_report.hpp"
 #include "geometry_msgs/msg/accel_with_covariance_stamped.hpp"
@@ -37,6 +38,7 @@ struct InputData
   // Set when the follower first takes this trajectory message; retained while reusing it.
   // Keep this after the existing fields for controllers built against the earlier layout.
   std::optional<rclcpp::Time> trajectory_received_at;
+  autoware_internal_debug_msgs::msg::Float32Stamped steering_offset;
 };
 }  // namespace autoware::motion::control::trajectory_follower
 
