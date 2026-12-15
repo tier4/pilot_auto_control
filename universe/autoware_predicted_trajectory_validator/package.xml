@@ -5,6 +5,8 @@
   <version>0.50.0</version>
   <description>ros node validating the effect of the control predicted trajectory on the surroundings</description>
   <maintainer email="hayate.sugahara@tier4.jp">Hayate Sugahara</maintainer>
+  <maintainer email="mohammad.alqudah.dev@gmail.com">Alqudah Mohammad</maintainer>
+  <maintainer email="zulfaqar.azmi@tier4.jp">Zulfaqar Azmi</maintainer>
 
   <license>Apache License 2.0</license>
 
