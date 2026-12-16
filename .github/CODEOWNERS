@@ -16,7 +16,7 @@ universe/autoware_pid_longitudinal_controller/** mamoru.sobue@tier4.jp takamasa.
 universe/autoware_predicted_path_checker/** berkay@leodrive.ai junya.sasaki@tier4.jp
 universe/autoware_predicted_trajectory_validator/** hayate.sugahara@tier4.jp mohammad.alqudah.dev@gmail.com zulfaqar.azmi@tier4.jp
 universe/autoware_pure_pursuit/** takamasa.horibe@tier4.jp takayuki.murooka@tier4.jp takumi.odashima@tier4.jp
-universe/autoware_shift_decider/** takamasa.horibe@tier4.jp takayuki.murooka@tier4.jp
+universe/autoware_shift_decider/** takamasa.horibe@tier4.jp takayuki.murooka@tier4.jp takumi.odashima@tier4.jp
 universe/autoware_smart_mpc_trajectory_follower/** masayuki.aino@proxima-ai-tech.com takamasa.horibe@tier4.jp takayuki.murooka@tier4.jp
 universe/autoware_spheric_collision_detector/** simon.ranjith@lx.it.pt takumi.odashima@tier4.jp
 universe/autoware_stop_mode_operator/** isamu.takagi@tier4.jp
