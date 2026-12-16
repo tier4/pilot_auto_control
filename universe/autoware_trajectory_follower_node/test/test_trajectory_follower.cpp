@@ -191,6 +191,8 @@ PidLongitudinalControllerConfig make_default_pid_config()
   config.ff_scale_max = 2.0;
   config.enable_brake_keeping_before_stop = false;
   config.brake_keeping_acc = -0.2;
+  config.brake_keep_dist = 2.0;
+  config.brake_keep_overshoot_dist = 0.0;
 
   config.smooth_stop_params.max_strong_acc = -0.5;
   config.smooth_stop_params.min_strong_acc = -0.8;

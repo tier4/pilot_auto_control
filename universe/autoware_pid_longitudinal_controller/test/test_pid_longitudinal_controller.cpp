@@ -97,6 +97,8 @@ PidLongitudinalControllerConfig make_default_config()
   config.ff_scale_max = 2.0;
   config.enable_brake_keeping_before_stop = false;
   config.brake_keeping_acc = -0.2;
+  config.brake_keep_dist = 2.0;
+  config.brake_keep_overshoot_dist = 0.0;
 
   config.smooth_stop_params.max_strong_acc = -0.5;
   config.smooth_stop_params.min_strong_acc = -0.8;
@@ -459,28 +461,30 @@ TEST(PidLongitudinalController, TransitionsToEmergencyWhenOvershootingStopPoint)
 TEST(PidLongitudinalController, KeepsBrakeBeforeStopWhenEnabled)
 {
   // Arrange
-  // Keep the ego in DRIVE toward a stop point far ahead (smooth stop disabled) while brake
-  // keeping is enabled, exercising the keep-brake-before-stop path.
+  // Keep the ego in DRIVE (smooth stop disabled) and bring it within brake_keep_dist of the stop
+  // point while it is slightly faster than the reference, so the feedback alone would command only
+  // a weak deceleration.
   auto config = make_default_config();
   config.enable_smooth_stop = false;
   config.enable_brake_keeping_before_stop = true;
   PidLongitudinalController controller(config);
-  controller.runDetailed(make_input_data(make_straight_trajectory(20, 5.0)), make_time(0.0), true);
+  // Start with no velocity error so the filtered error of the next cycle stays small.
+  controller.runDetailed(
+    make_input_data(make_straight_trajectory(20, 1.0), 1.0), make_time(0.0), true);
 
-  auto trajectory_with_stop = make_straight_trajectory(20, 3.0);
+  auto trajectory_with_stop = make_straight_trajectory(20, 1.0);
   trajectory_with_stop.points.at(18).longitudinal_velocity_mps = 0.0f;
   trajectory_with_stop.points.at(19).longitudinal_velocity_mps = 0.0f;
 
   // Act
   const auto result =
-    controller.runDetailed(make_input_data(trajectory_with_stop), make_time(0.05), true);
+    controller.runDetailed(make_input_data(trajectory_with_stop, 1.1, 16.5), make_time(0.05), true);
 
   // Assert
   EXPECT_EQ(result.control_state, ControlState::DRIVE);
-  // Brake keeping caps the acceleration at brake_keeping_acc (non-positive) on approach to the
-  // stop point, so the ego must not be commanded to accelerate here.
-  EXPECT_FLOAT_EQ(result.output.control_cmd.velocity, 3.0f);
-  EXPECT_LE(result.output.control_cmd.acceleration, 0.0);
+  // The weak deceleration is replaced by brake_keeping_acc near the stop point.
+  EXPECT_FLOAT_EQ(
+    result.output.control_cmd.acceleration, static_cast<float>(config.brake_keeping_acc));
 }
 
 TEST(PidLongitudinalController, PredictsStateFromCommandHistoryWhenAutonomous)

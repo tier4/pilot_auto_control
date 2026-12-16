@@ -131,6 +131,9 @@ PidLongitudinalControllerConfig create_config(autoware::agnocast_wrapper::Node &
     config.enable_brake_keeping_before_stop =
       node.declare_parameter<bool>("enable_brake_keeping_before_stop");              // [-]
     config.brake_keeping_acc = node.declare_parameter<double>("brake_keeping_acc");  // [m/s^2]
+    config.brake_keep_dist = node.declare_parameter<double>("brake_keep_dist");      // [m]
+    config.brake_keep_overshoot_dist =
+      node.declare_parameter<double>("brake_keep_overshoot_dist");  // [m]
   }
 
   // parameters for smooth stop state

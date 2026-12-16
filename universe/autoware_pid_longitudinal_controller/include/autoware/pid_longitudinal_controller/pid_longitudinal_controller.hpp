@@ -141,6 +141,8 @@ struct PidLongitudinalControllerConfig
   double velocity_lookahead_blend_weight{0.5};
   bool enable_brake_keeping_before_stop;
   double brake_keeping_acc;
+  double brake_keep_dist;
+  double brake_keep_overshoot_dist;
 
   // smooth stop
   SmoothStop::Params smooth_stop_params;
@@ -387,11 +389,10 @@ private:
 
   /**
    * @brief keep target motion acceleration negative before stop
-   * @param [in] traj reference trajectory
-   * @param [in] motion delay compensated target motion
+   * @param [in] control_data control data (stop_dist is used)
+   * @param [in] target_motion delay compensated target motion
    */
-  Motion keepBrakeBeforeStop(
-    const ControlData & control_data, const Motion & target_motion, const size_t nearest_idx) const;
+  Motion keepBrakeBeforeStop(const ControlData & control_data, const Motion & target_motion) const;
 
   /**
    * @brief interpolate trajectory point that is nearest to vehicle
