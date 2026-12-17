@@ -49,6 +49,9 @@ public:
     autoware::agnocast_wrapper::Node & node,
     std::shared_ptr<autoware::agnocast_wrapper::diagnostic_updater::Updater> diag_updater);
 
+  /// Read the parameters the controller needs from the node, declaring them on it.
+  static PidLongitudinalControllerConfig createConfig(autoware::agnocast_wrapper::Node & node);
+
 private:
   rclcpp::node_interfaces::NodeParametersInterface::SharedPtr node_parameters_;
   rclcpp::Clock::SharedPtr clock_;
