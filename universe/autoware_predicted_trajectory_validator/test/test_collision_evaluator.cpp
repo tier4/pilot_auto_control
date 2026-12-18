@@ -32,11 +32,9 @@ using namespace test_utils;  // NOLINT(build/namespaces)
 TEST(CollisionEvaluatorTest, StaticPointsAheadHaveTtcOfDistanceOverVelocity)
 {
   const auto predicted = make_straight_trajectory(100.0, kEgoVelocity, 5.0);
-  const auto odom = make_odometry(kEgoVelocity);
 
   const std::vector<PointCluster> clusters = {make_cluster(20.0, 21.0, -0.5, 0.5)};
-  const auto candidates =
-    evaluate(default_param(), predicted, odom, objects_at(predicted), clusters);
+  const auto candidates = evaluate(default_param(), predicted, objects_at(predicted), clusters);
 
   ASSERT_FALSE(candidates.empty());
   EXPECT_EQ(points_of(candidates).size(), candidates.size());
@@ -53,14 +51,12 @@ TEST(CollisionEvaluatorTest, LateralPointsHaveNoCandidate)
 {
   const auto predicted = make_straight_trajectory(100.0, kEgoVelocity, 5.0);
   const std::vector<PointCluster> clusters = {make_cluster(20.0, 21.0, 3.0, 4.0)};
-  EXPECT_TRUE(
-    evaluate(default_param(), predicted, make_odometry(), objects_at(predicted), clusters).empty());
+  EXPECT_TRUE(evaluate(default_param(), predicted, objects_at(predicted), clusters).empty());
 }
 
 TEST(CollisionEvaluatorTest, EgoFootprintFollowsTheLeftAndRightOverhangs)
 {
   const auto predicted = make_straight_trajectory(100.0, kEgoVelocity, 5.0);
-  const auto odom = make_odometry(kEgoVelocity);
   const auto vehicle_info = vehicle_info_utils::createVehicleInfo(
     0.383, 0.235, 2.79, 1.64, 1.0, 1.1, 1.0, 0.128, 2.5, 0.70);
   const auto evaluate_cluster = [&](const PointCluster & cluster) {
@@ -68,8 +64,8 @@ TEST(CollisionEvaluatorTest, EgoFootprintFollowsTheLeftAndRightOverhangs)
       PointCloudClusters{{cluster}, rclcpp::Time(kCloudStamp)});
     return CollisionEvaluator(default_param())
       .evaluate(
-        predicted, odom, vehicle_info,
-        std::make_shared<const PredictedObjects>(objects_at(predicted)), point_clusters);
+        predicted, vehicle_info, std::make_shared<const PredictedObjects>(objects_at(predicted)),
+        point_clusters);
   };
 
   EXPECT_FALSE(evaluate_cluster(make_cluster(20.0, 21.0, 1.5, 1.75)).empty());
@@ -81,8 +77,7 @@ TEST(CollisionEvaluatorTest, PointsBeyondHorizonHaveNoCandidate)
   const auto predicted = make_straight_trajectory(100.0, kEgoVelocity, 5.0);
   // 5 s * 10 m/s + 3.79 m = 53.79 m is the farthest point swept.
   const std::vector<PointCluster> clusters = {make_cluster(60.0, 61.0, -0.5, 0.5)};
-  EXPECT_TRUE(
-    evaluate(default_param(), predicted, make_odometry(), objects_at(predicted), clusters).empty());
+  EXPECT_TRUE(evaluate(default_param(), predicted, objects_at(predicted), clusters).empty());
 }
 
 TEST(CollisionEvaluatorTest, FrontPointHasCosNearOne)
@@ -116,7 +111,6 @@ TEST(CollisionEvaluatorTest, PointAheadOnTheCurveHasCosNearOneAtCollisionTime)
 TEST(CollisionEvaluatorTest, CrossingObjectTtcMatchesAnalyticCrossingTime)
 {
   const auto predicted = make_straight_trajectory(100.0, kEgoVelocity, 5.0);
-  const auto odom = make_odometry(kEgoVelocity);
 
   // Object at (25, -10) moving +y at 5 m/s. Ego x-range covers [24.5, 25.5] for t in
   // [2.07, 2.66]; the object y-range covers [-0.948, 0.948] for t in [1.71, 2.29].
@@ -126,14 +120,14 @@ TEST(CollisionEvaluatorTest, CrossingObjectTtcMatchesAnalyticCrossingTime)
   add_straight_path(object, object_vy, M_PI / 2.0);
   const auto objects = objects_at(predicted, {object});
 
-  const auto candidates = evaluate(default_param(), predicted, odom, objects, {});
+  const auto candidates = evaluate(default_param(), predicted, objects, {});
 
   ASSERT_EQ(candidates.size(), 1U);
   EXPECT_FALSE(is_point(candidates.front()));
   const auto t = object_collision_time(predicted, path_trajectory(object, 0.0));
   ASSERT_TRUE(t.has_value());
   EXPECT_NEAR(*t, 2.1, 1e-6);
-  const auto cos_collision = collision_cos_of(default_param(), predicted, odom, objects);
+  const auto cos_collision = collision_cos_of(default_param(), predicted, objects);
   ASSERT_TRUE(cos_collision.has_value());
   EXPECT_GT(*cos_collision, 0.9);  // hits the front of the ego
 }
@@ -146,9 +140,7 @@ TEST(CollisionEvaluatorTest, OppositeLaneObjectHasNoTtc)
   auto object = make_object(40.0, 3.5, M_PI, 10.0, ObjectClassification::CAR, 4.0, 1.8);
   add_straight_path(object, 10.0, M_PI);
 
-  EXPECT_TRUE(
-    evaluate(default_param(), predicted, make_odometry(), objects_at(predicted, {object}), {})
-      .empty());
+  EXPECT_TRUE(evaluate(default_param(), predicted, objects_at(predicted, {object}), {}).empty());
   EXPECT_FALSE(object_collision_time(predicted, path_trajectory(object, 0.0)).has_value());
 }
 
@@ -167,7 +159,7 @@ TEST(CollisionEvaluatorTest, ObjectStampOffsetIsCompensated)
     add_straight_path(object, object_vy, M_PI / 2.0);
     objects.objects.push_back(object);
 
-    const auto candidates = evaluate(default_param(), predicted, make_odometry(), objects, {});
+    const auto candidates = evaluate(default_param(), predicted, objects, {});
     ASSERT_EQ(candidates.size(), 1U) << "offset " << offset;
     const auto t = object_collision_time(predicted, path_trajectory(object, offset));
     ASSERT_TRUE(t.has_value()) << "offset " << offset;
@@ -183,7 +175,7 @@ TEST(CollisionEvaluatorTest, ObjectsOlderThanStampGapAreNotEvaluated)
   objects.header.stamp = to_msg_time(100.0 - 0.6);
   objects.objects.push_back(make_object(20.0, 0.0, 0.0, 0.0, ObjectClassification::CAR));
 
-  EXPECT_TRUE(evaluate(default_param(), predicted, make_odometry(), objects, {}).empty());
+  EXPECT_TRUE(evaluate(default_param(), predicted, objects, {}).empty());
 }
 
 TEST(CollisionEvaluatorTest, ObjectTouchingTheCurrentFootprintIsExcluded)
@@ -194,7 +186,7 @@ TEST(CollisionEvaluatorTest, ObjectTouchingTheCurrentFootprintIsExcluded)
     predicted, {make_object(2.0, 1.2, 0.0, 0.0, ObjectClassification::CAR),
                 make_object(20.5, 0.0, 0.0, 0.0, ObjectClassification::CAR)});
 
-  const auto candidates = evaluate(default_param(), predicted, make_odometry(), objects, {});
+  const auto candidates = evaluate(default_param(), predicted, objects, {});
 
   ASSERT_EQ(candidates.size(), 1U);
   EXPECT_NEAR(candidates.front().distance_now, 20.0 - kFrontOffset, 1e-6);
@@ -213,7 +205,7 @@ TEST(CollisionEvaluatorTest, DisabledLabelsAndEvaluationLimitAreApplied)
   param.enabled_labels = {ObjectClassification::CAR};
   param.n_eval_object = 2;
 
-  const auto candidates = evaluate(param, predicted, make_odometry(), objects, {});
+  const auto candidates = evaluate(param, predicted, objects, {});
 
   // BUS is disabled, and only the two closest CARs remain.
   ASSERT_EQ(candidates.size(), 2U);
@@ -228,8 +220,7 @@ TEST(CollisionEvaluatorTest, HorizonIsClippedToTrajectoryEnd)
   const std::vector<PointCluster> clusters = {
     make_single_point_cluster(20.0, 0.0), make_single_point_cluster(30.0, 0.0)};
 
-  const auto candidates =
-    evaluate(default_param(), predicted, make_odometry(), objects_at(predicted), clusters);
+  const auto candidates = evaluate(default_param(), predicted, objects_at(predicted), clusters);
 
   ASSERT_EQ(candidates.size(), 1U);
   EXPECT_NEAR(candidates.front().polygon_now.outer().front().x(), 20.0, 1e-9);
@@ -238,18 +229,17 @@ TEST(CollisionEvaluatorTest, HorizonIsClippedToTrajectoryEnd)
 TEST(CollisionEvaluatorTest, StoppedEgoTrajectoryGivesNoTtc)
 {
   const auto predicted = make_straight_trajectory(100.0, 0.0, 5.0);
-  const auto odom = make_odometry();
 
   auto follower = make_object(-15.0, 0.0, 0.0, 5.0, ObjectClassification::CAR, 4.0, 1.8);
   add_straight_path(follower, 5.0, 0.0);
   const auto objects = objects_at(predicted, {follower});
   const std::vector<PointCluster> clusters = {make_single_point_cluster(3.5, 0.0)};
 
-  EXPECT_TRUE(evaluate(default_param(), predicted, odom, objects, clusters).empty());
+  EXPECT_TRUE(evaluate(default_param(), predicted, objects, clusters).empty());
 
   auto no_stop = default_param();
   no_stop.stop_velocity = 0.0;
-  const auto unmasked = evaluate(no_stop, predicted, odom, objects, clusters);
+  const auto unmasked = evaluate(no_stop, predicted, objects, clusters);
   ASSERT_EQ(unmasked.size(), 1U);
   EXPECT_TRUE(is_point(unmasked.front()));
   EXPECT_GE(unmasked.front().brake_level, 1);
@@ -259,7 +249,7 @@ TEST(CollisionEvaluatorTest, CollisionStartsWhenTheEgoTrajectoryStartsMoving)
 {
   const auto predicted = make_starting_trajectory();
   const auto candidates = evaluate(
-    default_param(), predicted, make_odometry(), objects_at(predicted),
+    default_param(), predicted, objects_at(predicted),
     {make_single_point_cluster(kFrontOffset + 1.2, 0.0)});
   ASSERT_EQ(candidates.size(), 1U);
   EXPECT_FALSE(candidates.front().near);
@@ -269,10 +259,9 @@ TEST(CollisionEvaluatorTest, CollisionStartsWhenTheEgoTrajectoryStartsMoving)
 TEST(CollisionEvaluatorTest, BrakeLevelOfAStaticPointFollowsTheStoppingDistance)
 {
   const auto predicted = make_straight_trajectory(100.0, kEgoVelocity, 5.0);
-  const auto odom = make_odometry(kEgoVelocity);
   const auto evaluate_point = [&](const Point2d & point) {
     return evaluate(
-      default_param(), predicted, odom, objects_at(predicted),
+      default_param(), predicted, objects_at(predicted),
       {make_single_point_cluster(point.x(), point.y())});
   };
 
@@ -294,8 +283,7 @@ TEST(CollisionEvaluatorTest, CrossingObjectAvoidedByEarlierBrakingHasLevelOne)
   auto object = make_object(25.0, -10.0, M_PI / 2.0, 5.0, ObjectClassification::CAR);
   add_straight_path(object, 5.0, M_PI / 2.0);
 
-  const auto candidates = evaluate(
-    default_param(), predicted, make_odometry(kEgoVelocity), objects_at(predicted, {object}), {});
+  const auto candidates = evaluate(default_param(), predicted, objects_at(predicted, {object}), {});
   ASSERT_EQ(candidates.size(), 1U);
   EXPECT_EQ(candidates.front().brake_level, 1);
 }
@@ -306,8 +294,7 @@ TEST(CollisionEvaluatorTest, FastOncomingObjectInTheEgoLaneHitsBeforeTheEgoStops
   auto object = make_object(40.0, 0.0, M_PI, 10.0, ObjectClassification::CAR, 4.0, 1.8);
   add_straight_path(object, 10.0, M_PI);
 
-  const auto candidates = evaluate(
-    default_param(), predicted, make_odometry(kEgoVelocity), objects_at(predicted, {object}), {});
+  const auto candidates = evaluate(default_param(), predicted, objects_at(predicted, {object}), {});
   ASSERT_EQ(candidates.size(), 1U);
   EXPECT_EQ(candidates.front().brake_level, 3);
 }
@@ -321,15 +308,12 @@ TEST(CollisionEvaluatorTest, SlowOncomingObjectHittingTheStoppedEgoIsNotCounted)
   add_straight_path(object, 6.0, M_PI);
 
   EXPECT_TRUE(object_collision_time(predicted, path_trajectory(object, 0.0)).has_value());
-  EXPECT_TRUE(
-    evaluate(param, predicted, make_odometry(kEgoVelocity), objects_at(predicted, {object}), {})
-      .empty());
+  EXPECT_TRUE(evaluate(param, predicted, objects_at(predicted, {object}), {}).empty());
 }
 
 TEST(CollisionEvaluatorTest, ObjectsBelowTheCosThresholdHaveNoBrakeLevel)
 {
   const auto predicted = make_straight_trajectory(100.0, kEgoVelocity, 5.0);
-  const auto odom = make_odometry(kEgoVelocity);
   auto object = make_object(25.0, -10.0, M_PI / 2.0, 5.0, ObjectClassification::CAR);
   add_straight_path(object, 5.0, M_PI / 2.0);
   const auto objects = objects_at(predicted, {object});
@@ -337,12 +321,12 @@ TEST(CollisionEvaluatorTest, ObjectsBelowTheCosThresholdHaveNoBrakeLevel)
   const auto run = [&](const double cos_threshold) {
     auto param = default_param();
     param.cos_threshold = cos_threshold;
-    return evaluate(param, predicted, odom, objects, {});
+    return evaluate(param, predicted, objects, {});
   };
   const auto passing = run(-1.0);
   ASSERT_EQ(passing.size(), 1U);
   EXPECT_GE(passing.front().brake_level, 1);
-  const auto cos_collision = collision_cos_of(default_param(), predicted, odom, objects);
+  const auto cos_collision = collision_cos_of(default_param(), predicted, objects);
   ASSERT_TRUE(cos_collision.has_value());
   EXPECT_LT(*cos_collision, 1.0);
   EXPECT_TRUE(run(1.0).empty());
@@ -355,8 +339,7 @@ TEST(CollisionEvaluatorTest, StaticPointsGetABrakeLevelBelowTheCosThreshold)
 
   auto param = default_param();
   param.cos_threshold = 1.0;
-  const auto candidates =
-    evaluate(param, predicted, make_odometry(kEgoVelocity), objects_at(predicted), clusters);
+  const auto candidates = evaluate(param, predicted, objects_at(predicted), clusters);
   ASSERT_EQ(candidates.size(), 1U);
   EXPECT_EQ(candidates.front().brake_level, 2);
   const auto & point = clusters.front().points.front();
@@ -376,8 +359,7 @@ TEST(CollisionEvaluatorTest, ProximityIsRaisedOnlyWithinTheDistance)
   cluster.points = {{1.0, 1.148}, {1.0, -1.448}};
   cluster.centroid = Point2d{1.0, -0.15};
 
-  const auto candidates =
-    evaluate(default_param(), predicted, make_odometry(kEgoVelocity), objects, {cluster});
+  const auto candidates = evaluate(default_param(), predicted, objects, {cluster});
 
   const auto object_candidates = objects_of(candidates);
   ASSERT_EQ(object_candidates.size(), 1U);
@@ -409,8 +391,8 @@ TEST_P(ProximityByEgoMotionTest, ProximityIsRaisedOnlyWhenTheEgoMoves)
   const auto objects =
     objects_at(predicted, {make_object(1.0, 1.648, 0.0, 0.0, ObjectClassification::CAR)});
 
-  const auto candidates = evaluate(
-    default_param(), predicted, make_odometry(), objects, {make_single_point_cluster(1.0, 1.148)});
+  const auto candidates =
+    evaluate(default_param(), predicted, objects, {make_single_point_cluster(1.0, 1.148)});
 
   ASSERT_EQ(candidates.size(), GetParam().expected_candidates);
   for (const auto & candidate : candidates) {
@@ -424,4 +406,47 @@ INSTANTIATE_TEST_SUITE_P(
     ProximityCase{"WholeTrajectoryStopped", make_straight_trajectory(100.0, 0.0, 5.0), 0U},
     ProximityCase{"StoppedEgoStartsMoving", make_starting_trajectory(), 2U}),
   [](const ::testing::TestParamInfo<ProximityCase> & info) { return info.param.name; });
+
+struct DirectionCase
+{
+  std::string name;
+  double ego_velocity;
+  double object_x;
+  double object_yaw;
+  double object_vx;
+  bool expect_positive_cos;
+};
+
+class CollisionDirectionTest : public ::testing::TestWithParam<DirectionCase>
+{
+};
+
+TEST_P(CollisionDirectionTest, CosFollowsTheTravelDirectionOfThePredictedTrajectory)
+{
+  const auto & param = GetParam();
+  const auto predicted = make_straight_trajectory(100.0, param.ego_velocity, 5.0);
+  auto object =
+    make_object(param.object_x, 0.0, param.object_yaw, param.object_vx, ObjectClassification::CAR);
+  if (param.object_vx > 0.0) {
+    add_straight_path(object, param.object_vx, param.object_yaw);
+  }
+
+  const auto cos_collision =
+    collision_cos_of(default_param(), predicted, objects_at(predicted, {object}));
+
+  ASSERT_TRUE(cos_collision.has_value());
+  if (param.expect_positive_cos) {
+    EXPECT_GT(*cos_collision, 0.0);
+  } else {
+    EXPECT_LT(*cos_collision, 0.0);
+  }
+}
+
+INSTANTIATE_TEST_SUITE_P(
+  CollisionEvaluatorTest, CollisionDirectionTest,
+  ::testing::Values(
+    DirectionCase{"ForwardEgoRearFollower", kEgoVelocity, -15.0, 0.0, 15.0, false},
+    DirectionCase{"ReverseEgoObjectBehind", -kEgoVelocity, -20.0, 0.0, 0.0, true},
+    DirectionCase{"ReverseEgoObjectAhead", -kEgoVelocity, 20.0, M_PI, 15.0, false}),
+  [](const ::testing::TestParamInfo<DirectionCase> & info) { return info.param.name; });
 }  // namespace autoware::predicted_trajectory_validator::collision_validator
