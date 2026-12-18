@@ -37,7 +37,6 @@
 #include <autoware_perception_msgs/msg/predicted_objects.hpp>
 #include <autoware_planning_msgs/msg/trajectory.hpp>
 #include <geometry_msgs/msg/pose.hpp>
-#include <nav_msgs/msg/odometry.hpp>
 
 #include <boost/geometry.hpp>
 
@@ -259,7 +258,7 @@ public:
    */
   std::vector<CollisionCandidate> evaluate(
     const autoware_planning_msgs::msg::Trajectory & predicted_trajectory,
-    const nav_msgs::msg::Odometry & odom, const vehicle_info_utils::VehicleInfo & vehicle_info,
+    const vehicle_info_utils::VehicleInfo & vehicle_info,
     const autoware_perception_msgs::msg::PredictedObjects::ConstSharedPtr & objects,
     const std::shared_ptr<const PointCloudClusters> & point_clusters) const;
 
@@ -268,7 +267,7 @@ private:
 
   EgoSweep build_ego_sweep(
     const autoware_planning_msgs::msg::Trajectory & predicted_trajectory,
-    const nav_msgs::msg::Odometry & odom, const vehicle_info_utils::VehicleInfo & vehicle_info,
+    const vehicle_info_utils::VehicleInfo & vehicle_info,
     const std::optional<BrakingParam> & braking = std::nullopt) const;
 
   detail::TrajectoryData make_object_trajectory(

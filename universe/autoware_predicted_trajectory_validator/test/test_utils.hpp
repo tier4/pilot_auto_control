@@ -253,13 +253,12 @@ inline const builtin_interfaces::msg::Time kCloudStamp = to_msg_time(99.9);
 
 inline std::vector<CollisionCandidate> evaluate(
   const CollisionEvaluatorParam & param, const Trajectory & predicted,
-  const nav_msgs::msg::Odometry & odom, const PredictedObjects & objects,
-  const std::vector<PointCluster> & clusters)
+  const PredictedObjects & objects, const std::vector<PointCluster> & clusters)
 {
   const auto point_clusters = std::make_shared<const PointCloudClusters>(
     PointCloudClusters{clusters, rclcpp::Time(kCloudStamp)});
   return CollisionEvaluator(param).evaluate(
-    predicted, odom, test_vehicle_info(), std::make_shared<const PredictedObjects>(objects),
+    predicted, test_vehicle_info(), std::make_shared<const PredictedObjects>(objects),
     point_clusters);
 }
 
@@ -328,13 +327,12 @@ inline TrajectoryData path_trajectory(const PredictedObject & object, const doub
 }
 
 inline std::optional<double> collision_cos_of(
-  CollisionEvaluatorParam param, const Trajectory & predicted, const nav_msgs::msg::Odometry & odom,
-  const PredictedObjects & objects)
+  CollisionEvaluatorParam param, const Trajectory & predicted, const PredictedObjects & objects)
 {
   param.reaction_times = {10.0, 10.0, 10.0};
   const auto raised = [&](const double cos_threshold) {
     param.cos_threshold = cos_threshold;
-    return !objects_of(evaluate(param, predicted, odom, objects, {})).empty();
+    return !objects_of(evaluate(param, predicted, objects, {})).empty();
   };
   if (!raised(-1.0)) {
     return std::nullopt;
