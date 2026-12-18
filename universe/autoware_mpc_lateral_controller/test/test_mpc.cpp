@@ -270,8 +270,12 @@ TEST_F(MPCTest, RejectsInvalidDelayAndPeriodBeforeUpdatingHistory)
   param.input_delay = 3 * ctrl_period;
   mpc.setParameters(param);
 
-  param.input_delay = -ctrl_period;
-  EXPECT_THROW(mpc.setParameters(param), std::invalid_argument);
+  for (const double delay :
+       {-ctrl_period, std::numeric_limits<double>::quiet_NaN(),
+        std::numeric_limits<double>::max()}) {
+    param.input_delay = delay;
+    EXPECT_THROW(mpc.setParameters(param), std::invalid_argument);
+  }
   param.input_delay = 0.0;
   mpc.m_ctrl_period = std::numeric_limits<double>::infinity();
   EXPECT_THROW(mpc.setParameters(param), std::invalid_argument);
