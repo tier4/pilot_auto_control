@@ -34,7 +34,7 @@ class ControlCapture : public CommandOutput
 {
 public:
   explicit ControlCapture(std::vector<Control> & controls) : controls_(controls) {}
-  void on_control(const Control & msg) override { controls_.push_back(msg); }
+  void on_control(uint16_t, const Control & msg) override { controls_.push_back(msg); }
   void on_gear(const GearCommand &) override {}
   void on_turn_indicators(const TurnIndicatorsCommand &) override {}
   void on_hazard_lights(const HazardLightsCommand &) override {}
@@ -57,6 +57,10 @@ VehicleCmdFilterParam create_filter_params()
   p.lat_jerk_lim_for_steer_cmd = {7.0, 7.0, 7.0, 6.0};
   p.lat_jerk_lim_for_steer_rate = 10.0;
   p.steer_cmd_diff_lim_from_current_steer = {1.0, 1.0, 1.0, 0.8};
+
+  // Since steer_accel_limit is tested separately, specify a value that will not be filtered.
+  p.steer_accel_lim_for_steer_cmd = {1.0, 1.0, 1.0, 1.0};
+  p.steer_accel_clip_integral_th_diag = 0.2;
   return p;
 }
 
@@ -84,8 +88,9 @@ protected:
     options.parameter_overrides({
       {"stop_check_duration", 1.0},
       {"enable_command_limit_filter", true},
+      {"enable_steer_accel_limit", false},
     });
-    node_ = std::make_shared<rclcpp::Node>("test_control_command_gate", options);
+    node_ = std::make_shared<autoware::agnocast_wrapper::Node>("command_filter_test", options);
 
     auto output = std::make_unique<ControlCapture>(controls_);
     filter_ = std::make_unique<CommandFilter>(std::move(output), *node_);
@@ -136,7 +141,7 @@ protected:
     return control;
   }
 
-  rclcpp::Node::SharedPtr node_;
+  autoware::agnocast_wrapper::Node::SharedPtr node_;
   std::unique_ptr<CommandFilter> filter_;
   std::vector<Control> controls_;
   rclcpp::Publisher<Odometry>::SharedPtr pub_kinematics_;
@@ -150,8 +155,8 @@ TEST_P(VehicleStatusNanTest, OutputIsFinite)
   const auto & c = GetParam();
   for (int i = 0; i < 10; ++i) {
     publish_status(c);
-    rclcpp::spin_some(node_);
-    filter_->on_control(create_command());
+    rclcpp::spin_some(node_->get_node_base_interface());
+    filter_->on_control(0, create_command());
     std::this_thread::sleep_for(std::chrono::milliseconds(10));
   }
 
@@ -184,12 +189,3 @@ INSTANTIATE_TEST_SUITE_P(
   [](const ::testing::TestParamInfo<TestCase> & info) { return info.param.name; });
 
 }  // namespace autoware::control_command_gate
-
-int main(int argc, char ** argv)
-{
-  ::testing::InitGoogleTest(&argc, argv);
-  rclcpp::init(argc, argv);
-  const auto result = RUN_ALL_TESTS();
-  rclcpp::shutdown();
-  return result;
-}

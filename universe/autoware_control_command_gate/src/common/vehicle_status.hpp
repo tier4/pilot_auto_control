@@ -49,6 +49,8 @@ public:
   Control get_actual_status_as_command() const;
 
 private:
+  static constexpr double velocity_buffer_time_sec = 10.0;
+
   void on_kinematics(const Odometry & msg);
   void on_acceleration(const AccelWithCovarianceStamped & msg);
   void on_steering(const SteeringReport & msg);
