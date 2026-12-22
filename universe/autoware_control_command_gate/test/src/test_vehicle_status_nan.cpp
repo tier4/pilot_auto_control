@@ -144,10 +144,10 @@ protected:
   autoware::agnocast_wrapper::Node::SharedPtr node_;
   std::unique_ptr<CommandFilter> filter_;
   std::vector<Control> controls_;
-  rclcpp::Publisher<Odometry>::SharedPtr pub_kinematics_;
-  rclcpp::Publisher<AccelWithCovarianceStamped>::SharedPtr pub_acceleration_;
-  rclcpp::Publisher<SteeringReport>::SharedPtr pub_steering_;
-  rclcpp::Publisher<ControlModeReport>::SharedPtr pub_control_mode_;
+  AUTOWARE_PUBLISHER_PTR(Odometry) pub_kinematics_;
+  AUTOWARE_PUBLISHER_PTR(AccelWithCovarianceStamped) pub_acceleration_;
+  AUTOWARE_PUBLISHER_PTR(SteeringReport) pub_steering_;
+  AUTOWARE_PUBLISHER_PTR(ControlModeReport) pub_control_mode_;
 };
 
 TEST_P(VehicleStatusNanTest, OutputIsFinite)
