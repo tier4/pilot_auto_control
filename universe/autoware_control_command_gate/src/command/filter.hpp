@@ -56,10 +56,12 @@ private:
   bool enable_steer_accel_limit_;
   bool transition_flag_;
   std::optional<rclcpp::Time> prev_time_;
+
   double steer_angle_rate_clip_integral_ = 0.0;
   double steer_rotation_rate_clip_integral_ = 0.0;
   std::unique_ptr<ClipDiag> clip_diag_;
   AUTOWARE_PUBLISHER_PTR(Float32MultiArrayStamped) debug_pub_;
+  AUTOWARE_PUBLISHER_PTR(IsFilterActivated) pub_is_filter_activated_;
 };
 
 }  // namespace autoware::control_command_gate
