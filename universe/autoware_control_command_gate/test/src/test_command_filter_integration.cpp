@@ -12,6 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+// cspell:ignore accels
+
 #include "test_fixtures.hpp"
 
 #include <gtest/gtest.h>

@@ -12,6 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+// cspell:ignore accels
+
 #include "common/control_command_filter.hpp"
 #include "test_utils.hpp"
 
