@@ -1,0 +1,56 @@
+autoware_system_design_format: 0.3.0
+
+# node information
+name: PredictedTrajectoryValidator.node
+
+package:
+  name: autoware_predicted_trajectory_validator
+  provider: autoware
+
+launch:
+  plugin: autoware::predicted_trajectory_validator::PredictedTrajectoryValidator
+  executable: autoware_predicted_trajectory_validator_node
+
+# interfaces
+subscribers:
+  - name: predicted_trajectory
+    message_type: autoware_planning_msgs/msg/Trajectory
+  - name: kinematics
+    message_type: nav_msgs/msg/Odometry
+  - name: measured_acceleration
+    message_type: geometry_msgs/msg/AccelWithCovarianceStamped
+  - name: operation_mode_state
+    message_type: autoware_adapi_v1_msgs/msg/OperationModeState
+    remap_target: ~/input/operational_mode_state
+  - name: lanelet2_map
+    message_type: autoware_map_msgs/msg/LaneletMapBin
+    qos:
+      reliability: reliable
+      durability: transient_local
+  - name: objects
+    message_type: autoware_perception_msgs/msg/PredictedObjects
+  - name: pointcloud
+    message_type: sensor_msgs/msg/PointCloud2
+    qos:
+      reliability: best_effort
+
+publishers:
+  - name: validation_status
+    message_type: autoware_predicted_trajectory_validator/msg/PredictedTrajectoryValidatorStatus
+  - name: hazard_alert
+    message_type: autoware_internal_control_msgs/msg/HazardAlert
+
+# parameters
+param_files:
+  - name: predicted_trajectory_validator_param
+    default: $(find-pkg-share autoware_predicted_trajectory_validator)/config/predicted_trajectory_validator.param.yaml
+
+param_values: []
+
+# processes
+processes:
+  - name: validate_predicted_trajectory
+    trigger_conditions:
+      - on_input: predicted_trajectory
+    outcomes:
+      - to_output: validation_status
