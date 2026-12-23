@@ -54,39 +54,39 @@ void UncrossableBoundDepartureValidator::validate(
   ego_state.acceleration = acceleration.accel.accel.linear.x;
   ego_state.current_time_s = rclcpp::Time(kinematics.header.stamp).seconds();
 
-  if (!enable_) {
-    result.is_valid = true;
-  } else {
-    if (!checker_) {
-      checker_ = create_checker(lanelet_map, params_, vehicle_info);
-    }
+  result.is_valid = true;
+  if (!enable_ && !enable_warning_) {
+    return;
+  }
 
-    if (!checker_) {
-      // The parameters are invalid, so the trajectory cannot be checked and is marked invalid.
-      result.is_valid = false;
-    } else {
-      auto status = checker_->update_departure_status(
-        predicted_trajectory.points, ego_state, hysteresis_state_);
+  if (!checker_) {
+    checker_ = create_checker(lanelet_map, params_, vehicle_info);
+  }
+  if (!checker_) {
+    // The parameters are invalid, so the trajectory cannot be checked and is marked invalid.
+    result.is_valid = !enable_;
+    return;
+  }
 
-      result.is_valid = status.status != boundary_departure_checker::DepartureType::CRITICAL;
+  const auto closest_boundaries =
+    checker_->find_closest_boundaries(predicted_trajectory.points, ego_state);
 
-      if (!result.is_valid) {
-        std::move(
-          status.debug_markers.markers.begin(), status.debug_markers.markers.end(),
-          std::back_inserter(debug_markers.markers));
-      }
+  if (enable_) {
+    auto status = boundary_departure_checker::check_departure_status(
+      closest_boundaries, params_, ego_state, hysteresis_state_);
+
+    result.is_valid = status.status != boundary_departure_checker::DepartureType::CRITICAL;
+
+    if (!result.is_valid) {
+      std::move(
+        status.debug_markers.markers.begin(), status.debug_markers.markers.end(),
+        std::back_inserter(debug_markers.markers));
     }
   }
 
   if (enable_warning_) {
-    if (!warning_checker_) {
-      warning_checker_ = create_checker(lanelet_map, warning_params_, vehicle_info);
-    }
-    if (!warning_checker_) {
-      return;
-    }
-    warning_checker_->update_departure_status(
-      predicted_trajectory.points, ego_state, warning_hysteresis_state_);
+    boundary_departure_checker::check_departure_status(
+      closest_boundaries, warning_params_, ego_state, warning_hysteresis_state_);
 
     std::vector<HazardSource> departure;
     warning_hysteresis_state_.critical_departure_history.for_each_side([&](const auto & side) {
