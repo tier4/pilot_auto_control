@@ -103,20 +103,13 @@ public:
         checker_.reset();
       }
     }
-    if (warning_checker_) {
-      try {
-        warning_checker_->update_parameters(warning_params_);
-      } catch (const std::invalid_argument &) {
-        warning_checker_.reset();
-      }
-    }
   }
 
   /**
    * @brief Validate the predicted trajectory against uncrossable boundaries.
    * @param result is_valid is left untouched when the predicted trajectory has less than 2 points,
    *   and is false when the checker rejects the low_boundary offset
-   * @param hazard_sources departure positions of the warning checker's hysteresis are written to
+   * @param hazard_sources departure positions of the warning hysteresis are written to
    *   its departure field when the check ran and the departure warning is enabled; left untouched
    *   when the predicted trajectory has less than 2 points
    */
@@ -145,7 +138,6 @@ private:
   boundary_departure_checker::HysteresisState hysteresis_state_;
   bool enable_warning_{true};
   boundary_departure_checker::UncrossableBoundaryDepartureParam warning_params_;
-  std::unique_ptr<boundary_departure_checker::UncrossableBoundaryChecker> warning_checker_;
   boundary_departure_checker::HysteresisState warning_hysteresis_state_;
   uint8_t departure_risk_level_{HazardSector::NONE};
 };
